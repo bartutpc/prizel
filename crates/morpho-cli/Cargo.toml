@@ -1,0 +1,15 @@
+[package]
+name = "morpho-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "morpho"
+path = "src/main.rs"
+
+[dependencies]
+morpho-core = { path = "../morpho-core" }
+clap = { version = "4", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio-util = "0.7"

@@ -1,0 +1,126 @@
+use crate::branding::DEFAULT_TIMEOUT_SECS;
+use crate::error::MorphoError;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    System,
+    #[default]
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConflictPolicy {
+    #[default]
+    Rename,
+    Overwrite,
+    Skip,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MultiPagePdfMode {
+    #[default]
+    Subfolder,
+    Flat,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppConfig {
+    pub theme: ThemeMode,
+    pub default_output_dir: Option<PathBuf>,
+    pub conflict_policy: ConflictPolicy,
+    pub jpeg_quality: u8,
+    pub pdf_render_dpi: u16,
+    pub multi_page_pdf_mode: MultiPagePdfMode,
+    pub timeout_secs: u64,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            theme: ThemeMode::Dark,
+            default_output_dir: None,
+            conflict_policy: ConflictPolicy::Rename,
+            jpeg_quality: 85,
+            pdf_render_dpi: 150,
+            multi_page_pdf_mode: MultiPagePdfMode::Subfolder,
+            timeout_secs: DEFAULT_TIMEOUT_SECS,
+        }
+    }
+}
+
+impl AppConfig {
+    pub fn sanitized(mut self) -> Self {
+        self.jpeg_quality = self.jpeg_quality.clamp(1, 100);
+        self.pdf_render_dpi = self.pdf_render_dpi.clamp(72, 600);
+        self.timeout_secs = self.timeout_secs.clamp(15, 600);
+        self.default_output_dir = self
+            .default_output_dir
+            .filter(|p| !p.as_os_str().is_empty());
+        self
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ConfigStore {
+    config_dir: PathBuf,
+    file_path: PathBuf,
+}
+
+impl ConfigStore {
+    pub fn new(config_dir: PathBuf) -> Self {
+        let file_path = config_dir.join("config.json");
+        Self {
+            config_dir,
+            file_path,
+        }
+    }
+
+    pub fn config_file_path(&self) -> &Path {
+        &self.file_path
+    }
+
+    pub fn load(&self) -> AppConfig {
+        let Ok(raw) = fs::read_to_string(&self.file_path) else {
+            return AppConfig::default();
+        };
+        serde_json::from_str::<AppConfig>(&raw)
+            .map(AppConfig::sanitized)
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, config: &AppConfig) -> Result<AppConfig, MorphoError> {
+        let clean = config.clone().sanitized();
+        fs::create_dir_all(&self.config_dir).map_err(|source| MorphoError::Io {
+            path: self.config_dir.display().to_string(),
+            source,
+        })?;
+
+        let serialized = serde_json::to_string_pretty(&clean).map_err(|err| {
+            MorphoError::InvalidInput(format!("Ayarlar JSON olarak serileştirilemedi: {err}"))
+        })?;
+
+        let tmp_path = self.config_dir.join("config.json.tmp");
+        fs::write(&tmp_path, serialized.as_bytes()).map_err(|source| MorphoError::Io {
+            path: tmp_path.display().to_string(),
+            source,
+        })?;
+
+        if let Err(err) = fs::rename(&tmp_path, &self.file_path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(MorphoError::Io {
+                path: self.file_path.display().to_string(),
+                source: err,
+            });
+        }
+
+        Ok(clean)
+    }
+}

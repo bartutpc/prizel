@@ -1,0 +1,32 @@
+[package]
+name = "morpho-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["external-tools"]
+external-tools = ["dep:which", "dep:url", "tokio/process", "tokio/io-util"]
+
+[dependencies]
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+pulldown-cmark = { version = "0.12", default-features = false, features = ["html"] }
+scraper = "0.22"
+ego-tree = "0.10"
+pdf-extract = "0.7"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff", "ico"] }
+tokio = { version = "1", features = ["sync", "time", "rt", "macros"] }
+tokio-util = "0.7"
+
+which = { version = "7", optional = true }
+url = { version = "2", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
