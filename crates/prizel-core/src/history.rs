@@ -1,5 +1,5 @@
 use crate::engines::EngineId;
-use crate::error::MorphoError;
+use crate::error::PrizelError;
 use crate::format::{Format, FormatCategory};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -104,7 +104,7 @@ impl HistoryStore {
         serde_json::from_str::<Vec<HistoryEntry>>(&raw).unwrap_or_default()
     }
 
-    pub fn append(&self, entry: HistoryEntry) -> Result<Vec<HistoryEntry>, MorphoError> {
+    pub fn append(&self, entry: HistoryEntry) -> Result<Vec<HistoryEntry>, PrizelError> {
         let mut entries = self.load();
         entries.insert(0, entry);
         entries.truncate(MAX_HISTORY_ENTRIES);
@@ -112,36 +112,36 @@ impl HistoryStore {
         Ok(entries)
     }
 
-    pub fn remove(&self, id: &str) -> Result<Vec<HistoryEntry>, MorphoError> {
+    pub fn remove(&self, id: &str) -> Result<Vec<HistoryEntry>, PrizelError> {
         let mut entries = self.load();
         entries.retain(|e| e.id != id);
         self.write_all(&entries)?;
         Ok(entries)
     }
 
-    pub fn clear(&self) -> Result<(), MorphoError> {
+    pub fn clear(&self) -> Result<(), PrizelError> {
         self.write_all(&[])
     }
 
-    fn write_all(&self, entries: &[HistoryEntry]) -> Result<(), MorphoError> {
-        fs::create_dir_all(&self.data_dir).map_err(|source| MorphoError::Io {
+    fn write_all(&self, entries: &[HistoryEntry]) -> Result<(), PrizelError> {
+        fs::create_dir_all(&self.data_dir).map_err(|source| PrizelError::Io {
             path: self.data_dir.display().to_string(),
             source,
         })?;
 
         let serialized = serde_json::to_string_pretty(entries).map_err(|err| {
-            MorphoError::InvalidInput(format!("Geçmiş JSON olarak serileştirilemedi: {err}"))
+            PrizelError::InvalidInput(format!("Geçmiş JSON olarak serileştirilemedi: {err}"))
         })?;
 
         let tmp_path = self.data_dir.join("history.json.tmp");
-        fs::write(&tmp_path, serialized.as_bytes()).map_err(|source| MorphoError::Io {
+        fs::write(&tmp_path, serialized.as_bytes()).map_err(|source| PrizelError::Io {
             path: tmp_path.display().to_string(),
             source,
         })?;
 
         if let Err(err) = fs::rename(&tmp_path, &self.file_path) {
             let _ = fs::remove_file(&tmp_path);
-            return Err(MorphoError::Io {
+            return Err(PrizelError::Io {
                 path: self.file_path.display().to_string(),
                 source: err,
             });

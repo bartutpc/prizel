@@ -123,7 +123,7 @@ export function FormatCatalogModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-morpho-fade-up flex max-h-[82vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-[#111114]"
+        className="animate-prizel-fade-up flex max-h-[82vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-[#111114]"
       >
         <div className="flex items-start justify-between gap-3 border-b border-zinc-200/80 px-5 py-4 dark:border-zinc-800/80">
           <div>

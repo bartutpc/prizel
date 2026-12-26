@@ -1,15 +1,15 @@
 [package]
-name = "morpho-cli"
+name = "prizel-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "morpho"
+name = "prizel"
 path = "src/main.rs"
 
 [dependencies]
-morpho-core = { path = "../morpho-core" }
+prizel-core = { path = "../prizel-core" }
 clap = { version = "4", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 tokio-util = "0.7"

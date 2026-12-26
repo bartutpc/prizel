@@ -1,5 +1,5 @@
 use crate::branding::DEFAULT_TIMEOUT_SECS;
-use crate::error::MorphoError;
+use crate::error::PrizelError;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -128,26 +128,26 @@ impl ConfigStore {
             .unwrap_or_default()
     }
 
-    pub fn save(&self, config: &AppConfig) -> Result<AppConfig, MorphoError> {
+    pub fn save(&self, config: &AppConfig) -> Result<AppConfig, PrizelError> {
         let clean = config.clone().sanitized();
-        fs::create_dir_all(&self.config_dir).map_err(|source| MorphoError::Io {
+        fs::create_dir_all(&self.config_dir).map_err(|source| PrizelError::Io {
             path: self.config_dir.display().to_string(),
             source,
         })?;
 
         let serialized = serde_json::to_string_pretty(&clean).map_err(|err| {
-            MorphoError::InvalidInput(format!("Ayarlar JSON olarak serileştirilemedi: {err}"))
+            PrizelError::InvalidInput(format!("Ayarlar JSON olarak serileştirilemedi: {err}"))
         })?;
 
         let tmp_path = self.config_dir.join("config.json.tmp");
-        fs::write(&tmp_path, serialized.as_bytes()).map_err(|source| MorphoError::Io {
+        fs::write(&tmp_path, serialized.as_bytes()).map_err(|source| PrizelError::Io {
             path: tmp_path.display().to_string(),
             source,
         })?;
 
         if let Err(err) = fs::rename(&tmp_path, &self.file_path) {
             let _ = fs::remove_file(&tmp_path);
-            return Err(MorphoError::Io {
+            return Err(PrizelError::Io {
                 path: self.file_path.display().to_string(),
                 source: err,
             });
@@ -155,4 +155,36 @@ impl ConfigStore {
 
         Ok(clean)
     }
+}
+
+/// Copies `config.json` and `history.json` once from a legacy app config dir
+/// (e.g. `com.morpho.app`) into `new_dir` without deleting `legacy_dir`.
+/// Returns `true` if at least one file was copied.
+pub fn migrate_legacy_app_dir(new_dir: &Path, legacy_dir: &Path) -> bool {
+    if new_dir == legacy_dir || new_dir.join("config.json").exists() || !legacy_dir.is_dir() {
+        return false;
+    }
+
+    let legacy_config = legacy_dir.join("config.json");
+    let legacy_history = legacy_dir.join("history.json");
+    let has_config = legacy_config.is_file();
+    let has_history = legacy_history.is_file();
+    if !has_config && !has_history {
+        return false;
+    }
+
+    if fs::create_dir_all(new_dir).is_err() {
+        return false;
+    }
+
+    let mut copied = false;
+    if has_config && fs::copy(&legacy_config, new_dir.join("config.json")).is_ok() {
+        copied = true;
+    }
+    let new_history = new_dir.join("history.json");
+    if has_history && !new_history.exists() && fs::copy(&legacy_history, &new_history).is_ok() {
+        copied = true;
+    }
+
+    copied
 }

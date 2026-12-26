@@ -1,4 +1,4 @@
-use crate::error::MorphoError;
+use crate::error::PrizelError;
 use std::process::{Output, Stdio};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
@@ -10,9 +10,9 @@ pub async fn run_command(
     engine_name: &str,
     timeout: Duration,
     cancel: CancellationToken,
-) -> Result<Output, MorphoError> {
+) -> Result<Output, PrizelError> {
     if cancel.is_cancelled() {
-        return Err(MorphoError::Cancelled);
+        return Err(PrizelError::Cancelled);
     }
 
     cmd.stdin(Stdio::null())
@@ -23,7 +23,7 @@ pub async fn run_command(
     #[cfg(unix)]
     cmd.process_group(0);
 
-    let mut child = cmd.spawn().map_err(|err| MorphoError::ConversionFailed {
+    let mut child = cmd.spawn().map_err(|err| PrizelError::ConversionFailed {
         engine: engine_name.to_string(),
         detail: format!("Süreç başlatılamadı: {err}"),
     })?;
@@ -49,7 +49,7 @@ pub async fn run_command(
 
     tokio::select! {
         status_res = child.wait() => {
-            let status = status_res.map_err(|err| MorphoError::ConversionFailed {
+            let status = status_res.map_err(|err| PrizelError::ConversionFailed {
                 engine: engine_name.to_string(),
                 detail: format!("Süreç beklenirken hata oluştu: {err}"),
             })?;
@@ -61,7 +61,7 @@ pub async fn run_command(
             kill_process_tree(&mut child).await;
             stdout_task.abort();
             stderr_task.abort();
-            Err(MorphoError::TimedOut {
+            Err(PrizelError::TimedOut {
                 engine: engine_name.to_string(),
                 seconds: timeout.as_secs(),
             })
@@ -70,7 +70,7 @@ pub async fn run_command(
             kill_process_tree(&mut child).await;
             stdout_task.abort();
             stderr_task.abort();
-            Err(MorphoError::Cancelled)
+            Err(PrizelError::Cancelled)
         }
     }
 }
@@ -82,12 +82,12 @@ pub async fn run_command_with_progress<F>(
     timeout: Duration,
     cancel: CancellationToken,
     mut on_stdout_line: F,
-) -> Result<Output, MorphoError>
+) -> Result<Output, PrizelError>
 where
     F: FnMut(&str) + Send + 'static,
 {
     if cancel.is_cancelled() {
-        return Err(MorphoError::Cancelled);
+        return Err(PrizelError::Cancelled);
     }
 
     cmd.stdin(Stdio::null())
@@ -98,7 +98,7 @@ where
     #[cfg(unix)]
     cmd.process_group(0);
 
-    let mut child = cmd.spawn().map_err(|err| MorphoError::ConversionFailed {
+    let mut child = cmd.spawn().map_err(|err| PrizelError::ConversionFailed {
         engine: engine_name.to_string(),
         detail: format!("Süreç başlatılamadı: {err}"),
     })?;
@@ -125,7 +125,7 @@ where
 
     tokio::select! {
         status_res = child.wait() => {
-            let status = status_res.map_err(|err| MorphoError::ConversionFailed {
+            let status = status_res.map_err(|err| PrizelError::ConversionFailed {
                 engine: engine_name.to_string(),
                 detail: format!("Süreç beklenirken hata oluştu: {err}"),
             })?;
@@ -137,7 +137,7 @@ where
             kill_process_tree(&mut child).await;
             stdout_task.abort();
             stderr_task.abort();
-            Err(MorphoError::TimedOut {
+            Err(PrizelError::TimedOut {
                 engine: engine_name.to_string(),
                 seconds: timeout.as_secs(),
             })
@@ -146,7 +146,7 @@ where
             kill_process_tree(&mut child).await;
             stdout_task.abort();
             stderr_task.abort();
-            Err(MorphoError::Cancelled)
+            Err(PrizelError::Cancelled)
         }
     }
 }

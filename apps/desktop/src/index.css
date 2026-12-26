@@ -52,7 +52,7 @@
 }
 
 /* Motion primitives (Refined Minimal) */
-@keyframes morpho-fade-up {
+@keyframes prizel-fade-up {
   from {
     opacity: 0;
     transform: translateY(4px);
@@ -63,7 +63,7 @@
   }
 }
 
-@keyframes morpho-pop {
+@keyframes prizel-pop {
   from {
     opacity: 0;
     transform: scale(0.98);
@@ -74,7 +74,7 @@
   }
 }
 
-@keyframes morpho-indeterminate {
+@keyframes prizel-indeterminate {
   0% {
     transform: translateX(-100%);
   }
@@ -83,22 +83,22 @@
   }
 }
 
-.animate-morpho-fade-up {
-  animation: morpho-fade-up 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+.animate-prizel-fade-up {
+  animation: prizel-fade-up 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.animate-morpho-pop {
-  animation: morpho-pop 110ms ease-out both;
+.animate-prizel-pop {
+  animation: prizel-pop 110ms ease-out both;
 }
 
-.animate-morpho-indeterminate {
-  animation: morpho-indeterminate 1.3s ease-in-out infinite;
+.animate-prizel-indeterminate {
+  animation: prizel-indeterminate 1.3s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-morpho-fade-up,
-  .animate-morpho-pop,
-  .animate-morpho-indeterminate {
+  .animate-prizel-fade-up,
+  .animate-prizel-pop,
+  .animate-prizel-indeterminate {
     animation: none !important;
   }
 }

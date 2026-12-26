@@ -1,5 +1,5 @@
 use crate::engines::EngineId;
-use crate::error::MorphoError;
+use crate::error::PrizelError;
 use crate::format::Format;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
@@ -22,7 +22,7 @@ pub fn convert_archive_sync(
     source: Format,
     target: Format,
     staged_out: &Path,
-) -> Result<(), MorphoError> {
+) -> Result<(), PrizelError> {
     if !matches!(
         source,
         Format::Zip | Format::TarGz | Format::Tar | Format::SevenZ
@@ -31,7 +31,7 @@ pub fn convert_archive_sync(
         Format::Zip | Format::TarGz | Format::Tar | Format::SevenZ
     ) || source == target
     {
-        return Err(MorphoError::InvalidInput(format!(
+        return Err(PrizelError::InvalidInput(format!(
             "Desteklenmeyen arşiv dönüşümü: {} → {}",
             source.label(),
             target.label()
@@ -47,7 +47,7 @@ pub fn pack_directory_to_archive_sync(
     dir: &Path,
     target: Format,
     staged_out: &Path,
-) -> Result<(), MorphoError> {
+) -> Result<(), PrizelError> {
     let mut entries = Vec::new();
     collect_dir_entries(dir, dir, &mut entries)?;
     write_archive_entries(&entries, target, staged_out)
@@ -57,20 +57,20 @@ fn collect_dir_entries(
     root: &Path,
     current: &Path,
     entries: &mut Vec<ArchiveEntry>,
-) -> Result<(), MorphoError> {
-    let read_dir = fs::read_dir(current).map_err(|source| MorphoError::Io {
+) -> Result<(), PrizelError> {
+    let read_dir = fs::read_dir(current).map_err(|source| PrizelError::Io {
         path: current.display().to_string(),
         source,
     })?;
 
     for item in read_dir {
-        let item = item.map_err(|source| MorphoError::Io {
+        let item = item.map_err(|source| PrizelError::Io {
             path: current.display().to_string(),
             source,
         })?;
         let path = item.path();
         // Use symlink_metadata so symlinks are skipped and never traversed.
-        let meta = fs::symlink_metadata(&path).map_err(|source| MorphoError::Io {
+        let meta = fs::symlink_metadata(&path).map_err(|source| PrizelError::Io {
             path: path.display().to_string(),
             source,
         })?;
@@ -93,7 +93,7 @@ fn collect_dir_entries(
             });
             collect_dir_entries(root, &path, entries)?;
         } else if meta.is_file() {
-            let data = fs::read(&path).map_err(|source| MorphoError::Io {
+            let data = fs::read(&path).map_err(|source| PrizelError::Io {
                 path: path.display().to_string(),
                 source,
             })?;
@@ -132,25 +132,25 @@ fn sanitize_archive_path(raw: &str) -> Option<String> {
     }
 }
 
-fn read_archive_entries(input: &Path, source: Format) -> Result<Vec<ArchiveEntry>, MorphoError> {
+fn read_archive_entries(input: &Path, source: Format) -> Result<Vec<ArchiveEntry>, PrizelError> {
     match source {
         Format::Zip => read_zip_entries(input),
         Format::TarGz => {
-            let file = File::open(input).map_err(|err| MorphoError::Io {
+            let file = File::open(input).map_err(|err| PrizelError::Io {
                 path: input.display().to_string(),
                 source: err,
             })?;
             read_tar_entries(GzDecoder::new(BufReader::new(file)), "TAR.GZ")
         }
         Format::Tar => {
-            let file = File::open(input).map_err(|err| MorphoError::Io {
+            let file = File::open(input).map_err(|err| PrizelError::Io {
                 path: input.display().to_string(),
                 source: err,
             })?;
             read_tar_entries(BufReader::new(file), "TAR")
         }
         Format::SevenZ => read_7z_entries(input),
-        _ => Err(MorphoError::InvalidInput(format!(
+        _ => Err(PrizelError::InvalidInput(format!(
             "Desteklenmeyen arşiv kaynak formatı: {}",
             source.label()
         ))),
@@ -161,52 +161,52 @@ fn write_archive_entries(
     entries: &[ArchiveEntry],
     target: Format,
     staged_out: &Path,
-) -> Result<(), MorphoError> {
+) -> Result<(), PrizelError> {
     match target {
         Format::Zip => write_zip_entries(entries, staged_out),
         Format::TarGz => {
-            let dst_file = File::create(staged_out).map_err(|source| MorphoError::Io {
+            let dst_file = File::create(staged_out).map_err(|source| PrizelError::Io {
                 path: staged_out.display().to_string(),
                 source,
             })?;
             let encoder = GzEncoder::new(BufWriter::new(dst_file), Compression::default());
             let encoder = write_tar_entries(entries, encoder, "TAR.GZ")?;
-            let mut writer = encoder.finish().map_err(|err| MorphoError::ConversionFailed {
+            let mut writer = encoder.finish().map_err(|err| PrizelError::ConversionFailed {
                 engine: EngineId::NativeRust.display_name().to_string(),
                 detail: format!("Gzip sıkıştırması tamamlanamadı: {err}"),
             })?;
-            writer.flush().map_err(|source| MorphoError::Io {
+            writer.flush().map_err(|source| PrizelError::Io {
                 path: staged_out.display().to_string(),
                 source,
             })
         }
         Format::Tar => {
-            let dst_file = File::create(staged_out).map_err(|source| MorphoError::Io {
+            let dst_file = File::create(staged_out).map_err(|source| PrizelError::Io {
                 path: staged_out.display().to_string(),
                 source,
             })?;
             let mut writer = write_tar_entries(entries, BufWriter::new(dst_file), "TAR")?;
-            writer.flush().map_err(|source| MorphoError::Io {
+            writer.flush().map_err(|source| PrizelError::Io {
                 path: staged_out.display().to_string(),
                 source,
             })
         }
         Format::SevenZ => write_7z_entries(entries, staged_out),
-        _ => Err(MorphoError::InvalidInput(format!(
+        _ => Err(PrizelError::InvalidInput(format!(
             "Desteklenmeyen arşiv hedef formatı: {}",
             target.label()
         ))),
     }
 }
 
-fn read_zip_entries(input: &Path) -> Result<Vec<ArchiveEntry>, MorphoError> {
+fn read_zip_entries(input: &Path) -> Result<Vec<ArchiveEntry>, PrizelError> {
     let engine = EngineId::NativeRust.display_name().to_string();
-    let src_file = File::open(input).map_err(|source| MorphoError::Io {
+    let src_file = File::open(input).map_err(|source| PrizelError::Io {
         path: input.display().to_string(),
         source,
     })?;
     let mut archive = zip::ZipArchive::new(BufReader::new(src_file)).map_err(|err| {
-        MorphoError::ConversionFailed {
+        PrizelError::ConversionFailed {
             engine: engine.clone(),
             detail: format!("ZIP arşivi okunamadı: {err}"),
         }
@@ -214,7 +214,7 @@ fn read_zip_entries(input: &Path) -> Result<Vec<ArchiveEntry>, MorphoError> {
 
     let mut out = Vec::with_capacity(archive.len());
     for idx in 0..archive.len() {
-        let mut entry = archive.by_index(idx).map_err(|err| MorphoError::ConversionFailed {
+        let mut entry = archive.by_index(idx).map_err(|err| PrizelError::ConversionFailed {
             engine: engine.clone(),
             detail: format!("ZIP öğesi okunamadı: {err}"),
         })?;
@@ -231,7 +231,7 @@ fn read_zip_entries(input: &Path) -> Result<Vec<ArchiveEntry>, MorphoError> {
             });
         } else {
             let mut data = Vec::new();
-            entry.read_to_end(&mut data).map_err(|err| MorphoError::ConversionFailed {
+            entry.read_to_end(&mut data).map_err(|err| PrizelError::ConversionFailed {
                 engine: engine.clone(),
                 detail: format!("ZIP dosya içeriği okunamadı: {err}"),
             })?;
@@ -246,24 +246,24 @@ fn read_zip_entries(input: &Path) -> Result<Vec<ArchiveEntry>, MorphoError> {
     Ok(out)
 }
 
-fn read_tar_entries<R: Read>(reader: R, label: &str) -> Result<Vec<ArchiveEntry>, MorphoError> {
+fn read_tar_entries<R: Read>(reader: R, label: &str) -> Result<Vec<ArchiveEntry>, PrizelError> {
     let engine = EngineId::NativeRust.display_name().to_string();
     let mut archive = tar::Archive::new(reader);
-    let entries = archive.entries().map_err(|err| MorphoError::ConversionFailed {
+    let entries = archive.entries().map_err(|err| PrizelError::ConversionFailed {
         engine: engine.clone(),
         detail: format!("{label} arşivi okunamadı: {err}"),
     })?;
 
     let mut out = Vec::new();
     for entry_res in entries {
-        let mut entry = entry_res.map_err(|err| MorphoError::ConversionFailed {
+        let mut entry = entry_res.map_err(|err| PrizelError::ConversionFailed {
             engine: engine.clone(),
             detail: format!("{label} öğesi okunamadı: {err}"),
         })?;
         let entry_type = entry.header().entry_type();
         let raw_path = entry
             .path()
-            .map_err(|err| MorphoError::ConversionFailed {
+            .map_err(|err| PrizelError::ConversionFailed {
                 engine: engine.clone(),
                 detail: format!("{label} yolu çözülemedi: {err}"),
             })?
@@ -282,7 +282,7 @@ fn read_tar_entries<R: Read>(reader: R, label: &str) -> Result<Vec<ArchiveEntry>
             });
         } else if entry_type.is_file() {
             let mut data = Vec::new();
-            entry.read_to_end(&mut data).map_err(|err| MorphoError::ConversionFailed {
+            entry.read_to_end(&mut data).map_err(|err| PrizelError::ConversionFailed {
                 engine: engine.clone(),
                 detail: format!("{label} dosya içeriği okunamadı: {err}"),
             })?;
@@ -298,10 +298,10 @@ fn read_tar_entries<R: Read>(reader: R, label: &str) -> Result<Vec<ArchiveEntry>
     Ok(out)
 }
 
-fn read_7z_entries(input: &Path) -> Result<Vec<ArchiveEntry>, MorphoError> {
+fn read_7z_entries(input: &Path) -> Result<Vec<ArchiveEntry>, PrizelError> {
     let engine = EngineId::NativeRust.display_name().to_string();
     let mut reader = sevenz_rust2::ArchiveReader::open(input, sevenz_rust2::Password::empty())
-        .map_err(|err| MorphoError::ConversionFailed {
+        .map_err(|err| PrizelError::ConversionFailed {
             engine: engine.clone(),
             detail: format!("7Z arşivi okunamadı: {err}"),
         })?;
@@ -329,7 +329,7 @@ fn read_7z_entries(input: &Path) -> Result<Vec<ArchiveEntry>, MorphoError> {
             }
             Ok(true)
         })
-        .map_err(|err| MorphoError::ConversionFailed {
+        .map_err(|err| PrizelError::ConversionFailed {
             engine,
             detail: format!("7Z içeriği okunamadı: {err}"),
         })?;
@@ -337,9 +337,9 @@ fn read_7z_entries(input: &Path) -> Result<Vec<ArchiveEntry>, MorphoError> {
     Ok(out)
 }
 
-fn write_zip_entries(entries: &[ArchiveEntry], staged_out: &Path) -> Result<(), MorphoError> {
+fn write_zip_entries(entries: &[ArchiveEntry], staged_out: &Path) -> Result<(), PrizelError> {
     let engine = EngineId::NativeRust.display_name().to_string();
-    let dst_file = File::create(staged_out).map_err(|source| MorphoError::Io {
+    let dst_file = File::create(staged_out).map_err(|source| PrizelError::Io {
         path: staged_out.display().to_string(),
         source,
     })?;
@@ -355,31 +355,31 @@ fn write_zip_entries(entries: &[ArchiveEntry], staged_out: &Path) -> Result<(), 
             };
             zip_writer
                 .add_directory(dir_name, options)
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine: engine.clone(),
                     detail: format!("ZIP klasörü eklenemedi: {err}"),
                 })?;
         } else {
             zip_writer
                 .start_file(&entry.path, options)
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine: engine.clone(),
                     detail: format!("ZIP dosyası başlatılamadı: {err}"),
                 })?;
             zip_writer
                 .write_all(&entry.data)
-                .map_err(|source| MorphoError::Io {
+                .map_err(|source| PrizelError::Io {
                     path: staged_out.display().to_string(),
                     source,
                 })?;
         }
     }
 
-    let mut writer = zip_writer.finish().map_err(|err| MorphoError::ConversionFailed {
+    let mut writer = zip_writer.finish().map_err(|err| PrizelError::ConversionFailed {
         engine,
         detail: format!("ZIP arşivi tamamlanamadı: {err}"),
     })?;
-    writer.flush().map_err(|source| MorphoError::Io {
+    writer.flush().map_err(|source| PrizelError::Io {
         path: staged_out.display().to_string(),
         source,
     })
@@ -389,7 +389,7 @@ fn write_tar_entries<W: Write>(
     entries: &[ArchiveEntry],
     writer: W,
     label: &str,
-) -> Result<W, MorphoError> {
+) -> Result<W, PrizelError> {
     let engine = EngineId::NativeRust.display_name().to_string();
     let mut tar_builder = tar::Builder::new(writer);
 
@@ -402,7 +402,7 @@ fn write_tar_entries<W: Write>(
             header.set_cksum();
             tar_builder
                 .append_data(&mut header, &entry.path, std::io::empty())
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine: engine.clone(),
                     detail: format!("{label} klasörü eklenemedi: {err}"),
                 })?;
@@ -413,23 +413,23 @@ fn write_tar_entries<W: Write>(
             header.set_cksum();
             tar_builder
                 .append_data(&mut header, &entry.path, entry.data.as_slice())
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine: engine.clone(),
                     detail: format!("{label} dosyası eklenemedi: {err}"),
                 })?;
         }
     }
 
-    tar_builder.into_inner().map_err(|err| MorphoError::ConversionFailed {
+    tar_builder.into_inner().map_err(|err| PrizelError::ConversionFailed {
         engine,
         detail: format!("{label} arşivi tamamlanamadı: {err}"),
     })
 }
 
-fn write_7z_entries(entries: &[ArchiveEntry], staged_out: &Path) -> Result<(), MorphoError> {
+fn write_7z_entries(entries: &[ArchiveEntry], staged_out: &Path) -> Result<(), PrizelError> {
     let engine = EngineId::NativeRust.display_name().to_string();
     let mut writer = sevenz_rust2::ArchiveWriter::create(staged_out).map_err(|err| {
-        MorphoError::ConversionFailed {
+        PrizelError::ConversionFailed {
             engine: engine.clone(),
             detail: format!("7Z arşivi oluşturulamadı: {err}"),
         }
@@ -442,7 +442,7 @@ fn write_7z_entries(entries: &[ArchiveEntry], staged_out: &Path) -> Result<(), M
                     sevenz_rust2::ArchiveEntry::new_directory(&entry.path),
                     None::<std::io::Empty>,
                 )
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine: engine.clone(),
                     detail: format!("7Z klasörü eklenemedi: {err}"),
                 })?;
@@ -452,14 +452,14 @@ fn write_7z_entries(entries: &[ArchiveEntry], staged_out: &Path) -> Result<(), M
                     sevenz_rust2::ArchiveEntry::new_file(&entry.path),
                     Some(Cursor::new(entry.data.as_slice())),
                 )
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine: engine.clone(),
                     detail: format!("7Z dosyası eklenemedi: {err}"),
                 })?;
         }
     }
 
-    writer.finish().map_err(|err| MorphoError::Io {
+    writer.finish().map_err(|err| PrizelError::Io {
         path: staged_out.display().to_string(),
         source: err,
     })?;

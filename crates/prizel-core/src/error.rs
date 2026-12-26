@@ -31,7 +31,7 @@ pub enum ErrorPayload {
 }
 
 #[derive(Debug, Error)]
-pub enum MorphoError {
+pub enum PrizelError {
     #[error("Desteklenmeyen veya bozuk dosya formatı: {path}")]
     UnsupportedFormat { path: String },
 
@@ -70,7 +70,7 @@ pub enum MorphoError {
     },
 }
 
-impl MorphoError {
+impl PrizelError {
     pub fn structured(payload: ErrorPayload, fallback: impl Into<String>) -> Self {
         Self::Structured {
             payload: Box::new(payload),
@@ -80,41 +80,41 @@ impl MorphoError {
 
     pub fn to_payload(&self) -> ErrorPayload {
         match self {
-            MorphoError::UnsupportedFormat { path } => {
+            PrizelError::UnsupportedFormat { path } => {
                 ErrorPayload::UnsupportedFormat { path: path.clone() }
             }
-            MorphoError::EngineUnavailable { engine } => ErrorPayload::EngineUnavailable {
+            PrizelError::EngineUnavailable { engine } => ErrorPayload::EngineUnavailable {
                 engine: engine.clone(),
             },
-            MorphoError::ConversionFailed { engine, detail } => ErrorPayload::ConversionFailed {
+            PrizelError::ConversionFailed { engine, detail } => ErrorPayload::ConversionFailed {
                 engine: engine.clone(),
                 detail: detail.clone(),
             },
-            MorphoError::EmptyOutput { engine } => ErrorPayload::EmptyOutput {
+            PrizelError::EmptyOutput { engine } => ErrorPayload::EmptyOutput {
                 engine: engine.clone(),
             },
-            MorphoError::TimedOut { engine, seconds } => ErrorPayload::TimedOut {
+            PrizelError::TimedOut { engine, seconds } => ErrorPayload::TimedOut {
                 engine: engine.clone(),
                 seconds: *seconds,
             },
-            MorphoError::FileAlreadyExists { path } => {
+            PrizelError::FileAlreadyExists { path } => {
                 ErrorPayload::FileAlreadyExists { path: path.clone() }
             }
-            MorphoError::Cancelled => ErrorPayload::Cancelled,
-            MorphoError::Io { path, source } => ErrorPayload::Io {
+            PrizelError::Cancelled => ErrorPayload::Cancelled,
+            PrizelError::Io { path, source } => ErrorPayload::Io {
                 path: path.clone(),
                 detail: source.to_string(),
             },
-            MorphoError::InvalidInput(detail) => ErrorPayload::InvalidInput {
+            PrizelError::InvalidInput(detail) => ErrorPayload::InvalidInput {
                 detail: detail.clone(),
             },
-            MorphoError::Structured { payload, .. } => (**payload).clone(),
+            PrizelError::Structured { payload, .. } => (**payload).clone(),
         }
     }
 }
 
-impl From<MorphoError> for ErrorPayload {
-    fn from(err: MorphoError) -> Self {
+impl From<PrizelError> for ErrorPayload {
+    fn from(err: PrizelError) -> Self {
         err.to_payload()
     }
 }

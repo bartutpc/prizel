@@ -2,7 +2,7 @@ use crate::converter::{
     convert_file_with_hooks, resolve_route, ConversionOptions, ConversionRequest, ProgressCallback,
 };
 use crate::engines::{EngineId, EngineRegistry};
-use crate::error::{ErrorPayload, MorphoError};
+use crate::error::{ErrorPayload, PrizelError};
 use crate::format::{detect_from_path, Format};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -290,7 +290,7 @@ pub async fn run_parallel_queue<F>(
                     duration_ms: res.duration_ms,
                     output_size_bytes: res.output_size_bytes,
                 },
-                Err(MorphoError::Cancelled) => JobStatus::Cancelled,
+                Err(PrizelError::Cancelled) => JobStatus::Cancelled,
                 Err(err) => JobStatus::Failed {
                     error: err.to_string(),
                     error_payload: Some(err.to_payload()),

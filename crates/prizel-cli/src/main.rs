@@ -1,11 +1,11 @@
 use clap::{Parser, Subcommand, ValueEnum};
-use morpho_core::config::{ConflictPolicy, VideoQuality};
-use morpho_core::converter::{
+use prizel_core::config::{ConflictPolicy, VideoQuality};
+use prizel_core::converter::{
     convert_file, default_timeout, ConversionOptions, ConversionRequest,
 };
-use morpho_core::engines::EngineRegistry;
-use morpho_core::format::Format;
-use morpho_core::paths::cleanup_stale_temp_dirs;
+use prizel_core::engines::EngineRegistry;
+use prizel_core::format::{Format, FormatCategory};
+use prizel_core::paths::cleanup_stale_temp_dirs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use tokio_util::sync::CancellationToken;
@@ -45,7 +45,7 @@ impl From<CliVideoQuality> for VideoQuality {
 }
 
 #[derive(Parser)]
-#[command(name = "morpho", version, about = "Morpho yerel dosya dönüştürücü (v0.5.1-beta)")]
+#[command(name = "prizel", version, about = "Prizel — yerel, çevrimdışı dosya dönüştürücü")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -55,12 +55,14 @@ struct Cli {
 enum Commands {
     /// Sistemdeki dönüştürme motorlarını listeler
     Engines,
+    /// Desteklenen tüm dosya formatlarını kategorilere göre listeler
+    Formats,
     /// Bir veya daha fazla dosyayı hedef formata dönüştürür
     Convert {
         /// Dönüştürülecek girdi dosyaları
         #[arg(required = true)]
         files: Vec<PathBuf>,
-        /// Hedef format (pdf, docx, odt, rtf, md, html, txt, png, jpg, webp, bmp, tiff, ico, mp4, mkv, webm, mov, avi, gif, mp3, wav, flac, ogg, m4a, opus, json, yaml, toml, csv, zip, tar.gz)
+        /// Hedef format (tüm 56 format için: prizel formats)
         #[arg(short, long)]
         to: Format,
         /// Çıktı klasörü (boş bırakılırsa kaynakla aynı klasör kullanılır)
@@ -97,6 +99,30 @@ async fn main() -> ExitCode {
                 let ver = engine.version.as_deref().unwrap_or("-");
                 println!("{:<15} [{:<10}] {}", engine.name, status, ver);
             }
+            ExitCode::SUCCESS
+        }
+        Commands::Formats => {
+            let categories = [
+                (FormatCategory::Document, "Belgeler"),
+                (FormatCategory::Spreadsheet, "Tablolar"),
+                (FormatCategory::Presentation, "Sunumlar"),
+                (FormatCategory::Image, "Görseller"),
+                (FormatCategory::Video, "Video"),
+                (FormatCategory::Audio, "Ses"),
+                (FormatCategory::Data, "Veri"),
+                (FormatCategory::Subtitle, "Altyazı"),
+                (FormatCategory::Archive, "Arşiv"),
+            ];
+            for (category, label) in categories {
+                let exts: Vec<&str> = Format::ALL
+                    .iter()
+                    .copied()
+                    .filter(|f| f.category() == category)
+                    .map(Format::extension)
+                    .collect();
+                println!("{:<12} ({:>2}): {}", label, exts.len(), exts.join(", "));
+            }
+            println!("Toplam: {} format", Format::ALL.len());
             ExitCode::SUCCESS
         }
         Commands::Convert {

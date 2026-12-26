@@ -1,12 +1,12 @@
 [workspace]
 members = [
-    "crates/morpho-core",
-    "crates/morpho-cli",
+    "crates/prizel-core",
+    "crates/prizel-cli",
     "apps/desktop/src-tauri",
 ]
 resolver = "2"
 
 [workspace.package]
-version = "0.5.1-beta.1"
+version = "1.0.0"
 edition = "2021"
 license = "MIT"

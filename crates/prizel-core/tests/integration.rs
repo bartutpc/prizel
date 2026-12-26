@@ -1,23 +1,23 @@
 use image::{ImageFormat, Rgba, RgbaImage};
-use morpho_core::config::{
+use prizel_core::config::{
     AppConfig, ConfigStore, ConflictPolicy, Language, MultiPagePdfMode, ThemeMode, VideoQuality,
 };
-use morpho_core::converter::{
+use prizel_core::converter::{
     convert_file, convert_file_with_hooks, targets_for, ConversionOptions, ConversionRequest,
 };
-use morpho_core::engines::{EngineId, EngineRegistry};
-use morpho_core::error::{ErrorPayload, MorphoError};
-use morpho_core::format::{clean_file_stem, detect_from_path, Format};
-use morpho_core::history::{HistoryEntry, HistoryStore, MAX_HISTORY_ENTRIES};
-use morpho_core::image_conv::write_images_as_pdf;
-use morpho_core::paths::{
+use prizel_core::engines::{EngineId, EngineRegistry};
+use prizel_core::error::{ErrorPayload, PrizelError};
+use prizel_core::format::{clean_file_stem, detect_from_path, Format};
+use prizel_core::history::{HistoryEntry, HistoryStore, MAX_HISTORY_ENTRIES};
+use prizel_core::image_conv::write_images_as_pdf;
+use prizel_core::paths::{
     cleanup_stale_temp_dirs_in, resolve_unique_output_path, TempJobDir,
 };
-use morpho_core::pdf_tools::{
+use prizel_core::pdf_tools::{
     merge_pdfs_sync, parse_page_ranges, pdf_page_count, split_pdf_all_pages_sync,
     split_pdf_extract_range_sync,
 };
-use morpho_core::queue::{
+use prizel_core::queue::{
     run_parallel_queue, run_sequential_queue, JobItem, JobStatus, QueueController,
 };
 use std::collections::HashSet;
@@ -110,7 +110,7 @@ struct TestDir(PathBuf);
 
 impl TestDir {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("morpho-test-{}", Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("prizel-test-{}", Uuid::new_v4()));
         fs::create_dir_all(&dir).expect("test dir created");
         Self(dir)
     }
@@ -226,7 +226,7 @@ fn test_magic_byte_detection_documents_and_images() {
     fs::write(&fake_pdf, b"not a real pdf").unwrap();
     assert!(matches!(
         detect_from_path(&fake_pdf),
-        Err(MorphoError::UnsupportedFormat { .. })
+        Err(PrizelError::UnsupportedFormat { .. })
     ));
 
     // Random binary file named .txt
@@ -234,7 +234,7 @@ fn test_magic_byte_detection_documents_and_images() {
     fs::write(&binary_txt, b"\x7fELF\x00\x01\x02\x03").unwrap();
     assert!(matches!(
         detect_from_path(&binary_txt),
-        Err(MorphoError::UnsupportedFormat { .. })
+        Err(PrizelError::UnsupportedFormat { .. })
     ));
 
     // Text file starting with "BM" must NOT be detected as BMP
@@ -247,7 +247,7 @@ fn test_magic_byte_detection_documents_and_images() {
     fs::write(&fake_png, b"not a png").unwrap();
     assert!(matches!(
         detect_from_path(&fake_png),
-        Err(MorphoError::UnsupportedFormat { .. })
+        Err(PrizelError::UnsupportedFormat { .. })
     ));
 
     // Valid RTF magic bytes even with wrong extension
@@ -479,7 +479,7 @@ fn test_thumbnail_data_url_generation() {
     sample.save_with_format(&tiff_path, ImageFormat::Tiff).unwrap();
 
     for path in [&png_path, &tiff_path] {
-        let data_url = morpho_core::image_conv::generate_thumbnail_data_url(path, 96)
+        let data_url = prizel_core::image_conv::generate_thumbnail_data_url(path, 96)
             .expect("thumbnail üretilmeli");
         assert!(data_url.starts_with("data:image/png;base64,"));
         assert!(data_url.len() > 64);
@@ -891,7 +891,7 @@ async fn test_pre_cancelled_conversion_returns_cancelled() {
         options: ConversionOptions::default(),
     };
     let res = convert_file(&req, &engines, Duration::from_secs(30), cancel).await;
-    assert!(matches!(res, Err(MorphoError::Cancelled)));
+    assert!(matches!(res, Err(PrizelError::Cancelled)));
 }
 
 #[tokio::test]
@@ -936,7 +936,7 @@ async fn test_native_markdown_html_and_conflict_policies() {
         CancellationToken::new(),
     )
     .await;
-    assert!(matches!(skip_res, Err(MorphoError::FileAlreadyExists { .. })));
+    assert!(matches!(skip_res, Err(PrizelError::FileAlreadyExists { .. })));
 
     // Overwrite policy reuses same filename
     let overwrite_res = convert_file(
@@ -1313,7 +1313,7 @@ fn language_serde_and_legacy_config_defaults_to_auto() {
 
 #[test]
 fn error_payload_serialization_matches_contract() {
-    let timed_out = MorphoError::TimedOut {
+    let timed_out = PrizelError::TimedOut {
         engine: "FFmpeg".to_string(),
         seconds: 120,
     };
@@ -1322,14 +1322,14 @@ fn error_payload_serialization_matches_contract() {
     assert_eq!(val["engine"], "FFmpeg");
     assert_eq!(val["seconds"], 120);
 
-    let exists = MorphoError::FileAlreadyExists {
+    let exists = PrizelError::FileAlreadyExists {
         path: "/tmp/out.pdf".to_string(),
     };
     let val = serde_json::to_value(exists.to_payload()).expect("serialize exists");
     assert_eq!(val["code"], "file_already_exists");
     assert_eq!(val["path"], "/tmp/out.pdf");
 
-    let cancelled = MorphoError::Cancelled;
+    let cancelled = PrizelError::Cancelled;
     let val = serde_json::to_value(cancelled.to_payload()).expect("serialize cancelled");
     assert_eq!(val["code"], "cancelled");
 
@@ -1425,7 +1425,7 @@ async fn test_office_spreadsheets_presentations_and_epub() {
 
     // 2. Presentations: generate PPTX via Pandoc -> ODP -> PDF via LibreOffice
     let slides_md = dir.path().join("sunum.md");
-    fs::write(&slides_md, "# Slayt 1\n\nMerhaba Morpho!\n\n# Slayt 2\n\nIkinci sayfa\n").unwrap();
+    fs::write(&slides_md, "# Slayt 1\n\nMerhaba Prizel!\n\n# Slayt 2\n\nIkinci sayfa\n").unwrap();
     let pptx_path = dir.path().join("sunum.pptx");
     let pandoc_status = std::process::Command::new("pandoc")
         .arg(&slides_md)
@@ -1534,7 +1534,7 @@ async fn test_office_spreadsheets_presentations_and_epub() {
     fs::write(&fake_xlsx, b"not an xlsx file").unwrap();
     assert!(matches!(
         detect_from_path(&fake_xlsx),
-        Err(MorphoError::UnsupportedFormat { .. })
+        Err(PrizelError::UnsupportedFormat { .. })
     ));
 
     let fake_epub = dir.path().join("sahte.epub");
@@ -1547,7 +1547,7 @@ async fn test_office_spreadsheets_presentations_and_epub() {
     }
     assert!(matches!(
         detect_from_path(&fake_epub),
-        Err(MorphoError::UnsupportedFormat { .. })
+        Err(PrizelError::UnsupportedFormat { .. })
     ));
 }
 
@@ -1676,7 +1676,7 @@ async fn test_extended_media_flv_wmv_ts_aac_aiff_wma() {
     fs::write(&ts_code, "export const value: number = 42;\n").unwrap();
     assert!(matches!(
         detect_from_path(&ts_code),
-        Err(MorphoError::UnsupportedFormat { .. })
+        Err(PrizelError::UnsupportedFormat { .. })
     ));
 
     // Generate short synthetic clip (1s, 64x64 + sine tone)
@@ -1777,7 +1777,7 @@ async fn test_data_tsv_xml_and_subtitles_srt_vtt_ass() {
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <catalog version="1">
   <book id="101"><title><![CDATA[Rust & Systems]]></title></book>
-  <book id="102"><title>Morpho</title></book>
+  <book id="102"><title>Prizel</title></book>
 </catalog>"#,
     )
     .unwrap();
@@ -1801,7 +1801,7 @@ async fn test_data_tsv_xml_and_subtitles_srt_vtt_ass() {
     assert_eq!(parsed["catalog"]["@version"], "1");
     assert_eq!(parsed["catalog"]["book"][0]["@id"], "101");
     assert_eq!(parsed["catalog"]["book"][0]["title"], "Rust & Systems");
-    assert_eq!(parsed["catalog"]["book"][1]["title"], "Morpho");
+    assert_eq!(parsed["catalog"]["book"][1]["title"], "Prizel");
 
     let back_xml = convert_file(
         &ConversionRequest {
@@ -2006,4 +2006,69 @@ async fn test_archives_zip_targz_tar_sevenz() {
     // Path traversal sanitized into plain `kacis.txt`
     assert!(archive.by_name("kacis.txt").is_ok());
     assert!(archive.by_name("../kacis.txt").is_err());
+}
+
+#[test]
+fn test_migrate_legacy_app_dir_copies_once_and_preserves_legacy() {
+    use prizel_core::config::migrate_legacy_app_dir;
+
+    let root = TestDir::new();
+    let legacy_dir = root.path().join("com.morpho.app");
+    let new_dir = root.path().join("com.prizel.app");
+    fs::create_dir_all(&legacy_dir).unwrap();
+    fs::write(legacy_dir.join("config.json"), r#"{"theme":"light"}"#).unwrap();
+    fs::write(legacy_dir.join("history.json"), r#"[{"id":"1"}]"#).unwrap();
+
+    assert!(migrate_legacy_app_dir(&new_dir, &legacy_dir));
+    assert_eq!(
+        fs::read_to_string(new_dir.join("config.json")).unwrap(),
+        r#"{"theme":"light"}"#
+    );
+    assert_eq!(
+        fs::read_to_string(new_dir.join("history.json")).unwrap(),
+        r#"[{"id":"1"}]"#
+    );
+    assert!(legacy_dir.join("config.json").is_file());
+    assert!(legacy_dir.join("history.json").is_file());
+
+    // Subsequent edits in new_dir must not be overwritten by a second call.
+    fs::write(new_dir.join("config.json"), r#"{"theme":"dark"}"#).unwrap();
+    assert!(!migrate_legacy_app_dir(&new_dir, &legacy_dir));
+    assert_eq!(
+        fs::read_to_string(new_dir.join("config.json")).unwrap(),
+        r#"{"theme":"dark"}"#
+    );
+}
+
+#[test]
+fn test_cleanup_stale_temp_dirs_removes_current_and_legacy() {
+    let dir = TestDir::new();
+    let current = dir.path().join("prizel-job-current-test");
+    let legacy = dir.path().join("morpho-job-legacy-test");
+    let unrelated = dir.path().join("keep-this-dir");
+    fs::create_dir_all(&current).unwrap();
+    fs::create_dir_all(&legacy).unwrap();
+    fs::create_dir_all(&unrelated).unwrap();
+
+    let removed = cleanup_stale_temp_dirs_in(dir.path());
+    assert_eq!(removed, 2);
+    assert!(!current.exists());
+    assert!(!legacy.exists());
+    assert!(unrelated.exists());
+}
+
+#[test]
+fn test_format_all_roundtrip() {
+    use std::collections::HashSet;
+    use std::str::FromStr;
+
+    assert_eq!(Format::ALL.len(), 56);
+    let mut seen = HashSet::new();
+    for &fmt in Format::ALL {
+        assert!(seen.insert(fmt), "duplicate format in Format::ALL: {fmt:?}");
+        let ext = fmt.extension();
+        let parsed = Format::from_str(ext)
+            .unwrap_or_else(|e| panic!("Format::from_str({ext:?}) failed: {e}"));
+        assert_eq!(parsed, fmt, "extension roundtrip mismatch for {fmt:?}");
+    }
 }

@@ -268,7 +268,7 @@ export function FileList({
         return (
           <li
             key={row.id}
-            className="animate-morpho-fade-up rounded-xl border border-zinc-200/90 bg-white p-3.5 transition hover:border-zinc-300 dark:border-zinc-800/80 dark:bg-[#111114] dark:hover:border-zinc-700/90"
+            className="animate-prizel-fade-up rounded-xl border border-zinc-200/90 bg-white p-3.5 transition hover:border-zinc-300 dark:border-zinc-800/80 dark:bg-[#111114] dark:hover:border-zinc-700/90"
           >
             {/* Top layer: preview/icon + name/meta + status/actions */}
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -421,7 +421,7 @@ export function FileList({
                     className="h-full rounded-full bg-indigo-500 transition-all duration-150"
                   />
                 ) : (
-                  <div className="animate-morpho-indeterminate h-full w-2/5 rounded-full bg-indigo-500/80" />
+                  <div className="animate-prizel-indeterminate h-full w-2/5 rounded-full bg-indigo-500/80" />
                 )}
               </div>
             )}

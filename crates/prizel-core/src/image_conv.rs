@@ -1,5 +1,5 @@
 use crate::engines::EngineId;
-use crate::error::MorphoError;
+use crate::error::PrizelError;
 use crate::format::Format;
 use base64::Engine as _;
 use image::codecs::jpeg::JpegEncoder;
@@ -11,14 +11,14 @@ use std::io::{BufWriter, Cursor, Write};
 use std::path::{Path, PathBuf};
 
 /// Generates a compact PNG data URL thumbnail preserving transparency and EXIF orientation.
-pub fn generate_thumbnail_data_url(path: &Path, max_dim: u32) -> Result<String, MorphoError> {
+pub fn generate_thumbnail_data_url(path: &Path, max_dim: u32) -> Result<String, PrizelError> {
     let img = load_image_with_exif(path)?;
     let size = max_dim.clamp(16, 256);
     let thumb = img.thumbnail(size, size);
     let mut buf = Vec::new();
     thumb
         .write_to(&mut Cursor::new(&mut buf), ImageFormat::Png)
-        .map_err(|err| MorphoError::ConversionFailed {
+        .map_err(|err| PrizelError::ConversionFailed {
             engine: EngineId::NativeRust.display_name().to_string(),
             detail: format!("Önizleme üretilemedi: {err}"),
         })?;
@@ -28,26 +28,26 @@ pub fn generate_thumbnail_data_url(path: &Path, max_dim: u32) -> Result<String, 
     ))
 }
 
-pub fn load_image_with_exif(path: &Path) -> Result<DynamicImage, MorphoError> {
+pub fn load_image_with_exif(path: &Path) -> Result<DynamicImage, PrizelError> {
     let reader = ImageReader::open(path)
-        .map_err(|source| MorphoError::Io {
+        .map_err(|source| PrizelError::Io {
             path: path.display().to_string(),
             source,
         })?
         .with_guessed_format()
-        .map_err(|source| MorphoError::Io {
+        .map_err(|source| PrizelError::Io {
             path: path.display().to_string(),
             source,
         })?;
 
-    let mut decoder = reader.into_decoder().map_err(|err| MorphoError::ConversionFailed {
+    let mut decoder = reader.into_decoder().map_err(|err| PrizelError::ConversionFailed {
         engine: EngineId::NativeRust.display_name().to_string(),
         detail: format!("Görsel okunamadı: {err}"),
     })?;
 
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let mut img = DynamicImage::from_decoder(decoder).map_err(|err| {
-        MorphoError::ConversionFailed {
+        PrizelError::ConversionFailed {
             engine: EngineId::NativeRust.display_name().to_string(),
             detail: format!("Görsel çözümlenemedi: {err}"),
         }
@@ -87,7 +87,7 @@ pub fn convert_image_sync(
     target: Format,
     staged_out: &Path,
     jpeg_quality: u8,
-) -> Result<(), MorphoError> {
+) -> Result<(), PrizelError> {
     if target == Format::Pdf {
         write_images_as_pdf(&[input.to_path_buf()], staged_out, jpeg_quality)?;
         return Ok(());
@@ -100,14 +100,14 @@ pub fn convert_image_sync(
     match target {
         Format::Png => {
             img.save_with_format(staged_out, ImageFormat::Png)
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine,
                     detail: format!("PNG kaydedilemedi: {err}"),
                 })?;
         }
         Format::Jpg => {
             let rgb = flatten_on_white(&img);
-            let file = File::create(staged_out).map_err(|source| MorphoError::Io {
+            let file = File::create(staged_out).map_err(|source| PrizelError::Io {
                 path: staged_out.display().to_string(),
                 source,
             })?;
@@ -115,11 +115,11 @@ pub fn convert_image_sync(
             let mut encoder = JpegEncoder::new_with_quality(&mut writer, quality);
             encoder
                 .encode(rgb.as_raw(), rgb.width(), rgb.height(), ExtendedColorType::Rgb8)
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine,
                     detail: format!("JPG kodlanamadı: {err}"),
                 })?;
-            writer.flush().map_err(|source| MorphoError::Io {
+            writer.flush().map_err(|source| PrizelError::Io {
                 path: staged_out.display().to_string(),
                 source,
             })?;
@@ -127,7 +127,7 @@ pub fn convert_image_sync(
         Format::Webp => {
             // Pure-Rust image-webp encodes lossless WebP (no C/libwebp dependency).
             img.save_with_format(staged_out, ImageFormat::WebP)
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine,
                     detail: format!("WebP kaydedilemedi: {err}"),
                 })?;
@@ -136,14 +136,14 @@ pub fn convert_image_sync(
             let rgb = flatten_on_white(&img);
             DynamicImage::ImageRgb8(rgb)
                 .save_with_format(staged_out, ImageFormat::Bmp)
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine,
                     detail: format!("BMP kaydedilemedi: {err}"),
                 })?;
         }
         Format::Tiff => {
             img.save_with_format(staged_out, ImageFormat::Tiff)
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine,
                     detail: format!("TIFF kaydedilemedi: {err}"),
                 })?;
@@ -156,13 +156,13 @@ pub fn convert_image_sync(
             };
             resized
                 .save_with_format(staged_out, ImageFormat::Ico)
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine,
                     detail: format!("ICO kaydedilemedi: {err}"),
                 })?;
         }
         _ => {
-            return Err(MorphoError::InvalidInput(format!(
+            return Err(PrizelError::InvalidInput(format!(
                 "Görsel motoru bu hedef formatı desteklemiyor: {}",
                 target.label()
             )));
@@ -178,9 +178,9 @@ pub fn write_images_as_pdf(
     inputs: &[PathBuf],
     output_path: &Path,
     jpeg_quality: u8,
-) -> Result<usize, MorphoError> {
+) -> Result<usize, PrizelError> {
     if inputs.is_empty() {
-        return Err(MorphoError::InvalidInput(
+        return Err(PrizelError::InvalidInput(
             "PDF oluşturmak için en az 1 görsel seçilmelidir".to_string(),
         ));
     }
@@ -195,7 +195,7 @@ pub fn write_images_as_pdf(
         let width = rgb.width();
         let height = rgb.height();
         if width == 0 || height == 0 {
-            return Err(MorphoError::ConversionFailed {
+            return Err(PrizelError::ConversionFailed {
                 engine,
                 detail: format!("Görsel boyutları sıfır olamaz: {}", input.display()),
             });
@@ -205,7 +205,7 @@ pub fn write_images_as_pdf(
         let mut encoder = JpegEncoder::new_with_quality(&mut jpeg_bytes, quality);
         encoder
             .encode(rgb.as_raw(), width, height, ExtendedColorType::Rgb8)
-            .map_err(|err| MorphoError::ConversionFailed {
+            .map_err(|err| PrizelError::ConversionFailed {
                 engine: engine.clone(),
                 detail: format!("PDF için JPEG verisi üretilemedi: {err}"),
             })?;
@@ -296,13 +296,13 @@ pub fn write_images_as_pdf(
     );
 
     if let Some(parent) = output_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|source| MorphoError::Io {
+        std::fs::create_dir_all(parent).map_err(|source| PrizelError::Io {
             path: parent.display().to_string(),
             source,
         })?;
     }
 
-    std::fs::write(output_path, &pdf).map_err(|source| MorphoError::Io {
+    std::fs::write(output_path, &pdf).map_err(|source| PrizelError::Io {
         path: output_path.display().to_string(),
         source,
     })?;

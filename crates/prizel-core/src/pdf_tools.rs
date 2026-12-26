@@ -1,6 +1,6 @@
 use crate::config::ConflictPolicy;
 use crate::engines::EngineId;
-use crate::error::{ErrorPayload, MorphoError};
+use crate::error::{ErrorPayload, PrizelError};
 use crate::paths::resolve_output_dir_path;
 use lopdf::{dictionary, Document, Object, ObjectId};
 use std::collections::BTreeMap;
@@ -9,15 +9,15 @@ use std::path::{Path, PathBuf};
 
 const INHERITED_PAGE_KEYS: &[&[u8]] = &[b"Resources", b"MediaBox", b"CropBox", b"Rotate"];
 
-pub fn pdf_page_count(path: &Path) -> Result<usize, MorphoError> {
+pub fn pdf_page_count(path: &Path) -> Result<usize, PrizelError> {
     let doc = load_pdf(path)?;
     Ok(doc.get_pages().len())
 }
 
 /// Parses page range expressions like `"1-3, 5, 7-9"` into validated 1-based page numbers.
-pub fn parse_page_ranges(spec: &str, total_pages: usize) -> Result<Vec<u32>, MorphoError> {
+pub fn parse_page_ranges(spec: &str, total_pages: usize) -> Result<Vec<u32>, PrizelError> {
     if total_pages == 0 {
-        return Err(MorphoError::structured(
+        return Err(PrizelError::structured(
             ErrorPayload::PdfNoPages,
             "PDF dosyasında sayfa yok",
         ));
@@ -31,7 +31,7 @@ pub fn parse_page_ranges(spec: &str, total_pages: usize) -> Result<Vec<u32>, Mor
         }
         if let Some((start_s, end_s)) = part.split_once('-') {
             let start = start_s.trim().parse::<u32>().map_err(|_| {
-                MorphoError::structured(
+                PrizelError::structured(
                     ErrorPayload::PdfInvalidPageNumber {
                         value: start_s.to_string(),
                     },
@@ -39,7 +39,7 @@ pub fn parse_page_ranges(spec: &str, total_pages: usize) -> Result<Vec<u32>, Mor
                 )
             })?;
             let end = end_s.trim().parse::<u32>().map_err(|_| {
-                MorphoError::structured(
+                PrizelError::structured(
                     ErrorPayload::PdfInvalidPageNumber {
                         value: end_s.to_string(),
                     },
@@ -47,7 +47,7 @@ pub fn parse_page_ranges(spec: &str, total_pages: usize) -> Result<Vec<u32>, Mor
                 )
             })?;
             if start == 0 || end == 0 || start > end || (end as usize) > total_pages {
-                return Err(MorphoError::structured(
+                return Err(PrizelError::structured(
                     ErrorPayload::PdfInvalidPageRange {
                         value: part.to_string(),
                         total: total_pages,
@@ -60,7 +60,7 @@ pub fn parse_page_ranges(spec: &str, total_pages: usize) -> Result<Vec<u32>, Mor
             }
         } else {
             let page = part.parse::<u32>().map_err(|_| {
-                MorphoError::structured(
+                PrizelError::structured(
                     ErrorPayload::PdfInvalidPageNumber {
                         value: part.to_string(),
                     },
@@ -68,7 +68,7 @@ pub fn parse_page_ranges(spec: &str, total_pages: usize) -> Result<Vec<u32>, Mor
                 )
             })?;
             if page == 0 || (page as usize) > total_pages {
-                return Err(MorphoError::structured(
+                return Err(PrizelError::structured(
                     ErrorPayload::PdfPageOutOfRange {
                         page: page as usize,
                         total: total_pages,
@@ -81,7 +81,7 @@ pub fn parse_page_ranges(spec: &str, total_pages: usize) -> Result<Vec<u32>, Mor
     }
 
     if result.is_empty() {
-        return Err(MorphoError::structured(
+        return Err(PrizelError::structured(
             ErrorPayload::PdfRangeEmpty,
             "En az bir sayfa numarası veya aralığı girmelisin (ör. 1-3, 5)",
         ));
@@ -90,9 +90,9 @@ pub fn parse_page_ranges(spec: &str, total_pages: usize) -> Result<Vec<u32>, Mor
     Ok(result)
 }
 
-pub fn merge_pdfs_sync(inputs: &[PathBuf], output_path: &Path) -> Result<usize, MorphoError> {
+pub fn merge_pdfs_sync(inputs: &[PathBuf], output_path: &Path) -> Result<usize, PrizelError> {
     if inputs.len() < 2 {
-        return Err(MorphoError::structured(
+        return Err(PrizelError::structured(
             ErrorPayload::PdfMergeNeedsTwo,
             "PDF birleştirmek için en az 2 dosya seçilmelidir",
         ));
@@ -104,7 +104,7 @@ pub fn merge_pdfs_sync(inputs: &[PathBuf], output_path: &Path) -> Result<usize, 
         let pages: Vec<u32> = doc.get_pages().keys().copied().collect();
         if pages.is_empty() {
             let display = path.display().to_string();
-            return Err(MorphoError::structured(
+            return Err(PrizelError::structured(
                 ErrorPayload::PdfEmptyFile {
                     path: display.clone(),
                 },
@@ -121,9 +121,9 @@ pub fn split_pdf_extract_range_sync(
     input: &Path,
     pages_1based: &[u32],
     output_path: &Path,
-) -> Result<usize, MorphoError> {
+) -> Result<usize, PrizelError> {
     if pages_1based.is_empty() {
-        return Err(MorphoError::structured(
+        return Err(PrizelError::structured(
             ErrorPayload::PdfExtractEmpty,
             "Çıkarılacak sayfa listesi boş",
         ));
@@ -132,7 +132,7 @@ pub fn split_pdf_extract_range_sync(
     let total = doc.get_pages().len();
     for &p in pages_1based {
         if p == 0 || (p as usize) > total {
-            return Err(MorphoError::structured(
+            return Err(PrizelError::structured(
                 ErrorPayload::PdfPageOutOfRange {
                     page: p as usize,
                     total,
@@ -149,18 +149,18 @@ pub fn split_pdf_all_pages_sync(
     out_dir: &Path,
     stem: &str,
     policy: ConflictPolicy,
-) -> Result<(PathBuf, Vec<PathBuf>), MorphoError> {
+) -> Result<(PathBuf, Vec<PathBuf>), PrizelError> {
     let source_doc = load_pdf(input)?;
     let total = source_doc.get_pages().len();
     if total == 0 {
-        return Err(MorphoError::structured(
+        return Err(PrizelError::structured(
             ErrorPayload::PdfNoPages,
             "PDF dosyasında sayfa yok",
         ));
     }
 
     let subfolder = resolve_output_dir_path(out_dir, &format!("{stem}_sayfalar"), policy)?;
-    fs::create_dir_all(&subfolder).map_err(|source| MorphoError::Io {
+    fs::create_dir_all(&subfolder).map_err(|source| PrizelError::Io {
         path: subfolder.display().to_string(),
         source,
     })?;
@@ -176,8 +176,8 @@ pub fn split_pdf_all_pages_sync(
     Ok((subfolder, created))
 }
 
-fn load_pdf(path: &Path) -> Result<Document, MorphoError> {
-    Document::load(path).map_err(|err| MorphoError::ConversionFailed {
+fn load_pdf(path: &Path) -> Result<Document, PrizelError> {
+    Document::load(path).map_err(|err| PrizelError::ConversionFailed {
         engine: EngineId::NativeRust.display_name().to_string(),
         detail: format!("PDF okunamadı ({}): {err}", path.display()),
     })
@@ -238,7 +238,7 @@ fn materialize_inherited_page_attrs(doc: &mut Document, page_id: ObjectId) {
 fn build_combined_pdf(
     sources: Vec<(Document, Vec<u32>)>,
     output_path: &Path,
-) -> Result<usize, MorphoError> {
+) -> Result<usize, PrizelError> {
     let engine = EngineId::NativeRust.display_name().to_string();
     let mut max_id = 1u32;
     let mut collected_pages: Vec<(ObjectId, Object)> = Vec::new();
@@ -282,7 +282,7 @@ fn build_combined_pdf(
     }
 
     if collected_pages.is_empty() {
-        return Err(MorphoError::ConversionFailed {
+        return Err(PrizelError::ConversionFailed {
             engine,
             detail: "Çıktı PDF için sayfa bulunamadı".to_string(),
         });
@@ -337,13 +337,13 @@ fn build_combined_pdf(
     out_doc.renumber_objects();
 
     if let Some(parent) = output_path.parent() {
-        fs::create_dir_all(parent).map_err(|source| MorphoError::Io {
+        fs::create_dir_all(parent).map_err(|source| PrizelError::Io {
             path: parent.display().to_string(),
             source,
         })?;
     }
 
-    out_doc.save(output_path).map_err(|err| MorphoError::ConversionFailed {
+    out_doc.save(output_path).map_err(|err| PrizelError::ConversionFailed {
         engine,
         detail: format!("PDF kaydedilemedi: {err}"),
     })?;

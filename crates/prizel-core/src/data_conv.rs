@@ -1,5 +1,5 @@
 use crate::engines::EngineId;
-use crate::error::MorphoError;
+use crate::error::PrizelError;
 use crate::format::Format;
 use serde_json::{Map, Number, Value};
 use std::collections::HashSet;
@@ -11,8 +11,8 @@ pub fn convert_data_sync(
     source: Format,
     target: Format,
     staged_out: &Path,
-) -> Result<(), MorphoError> {
-    let raw = fs::read_to_string(input).map_err(|source_err| MorphoError::Io {
+) -> Result<(), PrizelError> {
+    let raw = fs::read_to_string(input).map_err(|source_err| PrizelError::Io {
         path: input.display().to_string(),
         source: source_err,
     })?;
@@ -20,34 +20,34 @@ pub fn convert_data_sync(
     let value = parse_value(content, source)?;
     let output = serialize_value(&value, target)?;
 
-    fs::write(staged_out, output.as_bytes()).map_err(|source_err| MorphoError::Io {
+    fs::write(staged_out, output.as_bytes()).map_err(|source_err| PrizelError::Io {
         path: staged_out.display().to_string(),
         source: source_err,
     })
 }
 
-fn parse_value(input: &str, format: Format) -> Result<Value, MorphoError> {
+fn parse_value(input: &str, format: Format) -> Result<Value, PrizelError> {
     let engine = EngineId::NativeRust.display_name().to_string();
     match format {
         Format::Json => serde_json::from_str::<Value>(input).map_err(|err| {
-            MorphoError::ConversionFailed {
+            PrizelError::ConversionFailed {
                 engine,
                 detail: format!("Geçersiz JSON: {err}"),
             }
         }),
         Format::Yaml => serde_yaml::from_str::<Value>(input).map_err(|err| {
-            MorphoError::ConversionFailed {
+            PrizelError::ConversionFailed {
                 engine,
                 detail: format!("Geçersiz YAML: {err}"),
             }
         }),
         Format::Toml => {
             let parsed: toml::Value =
-                toml::from_str(input).map_err(|err| MorphoError::ConversionFailed {
+                toml::from_str(input).map_err(|err| PrizelError::ConversionFailed {
                     engine: engine.clone(),
                     detail: format!("Geçersiz TOML: {err}"),
                 })?;
-            serde_json::to_value(parsed).map_err(|err| MorphoError::ConversionFailed {
+            serde_json::to_value(parsed).map_err(|err| PrizelError::ConversionFailed {
                 engine,
                 detail: format!("TOML verisi dönüştürülemedi: {err}"),
             })
@@ -55,7 +55,7 @@ fn parse_value(input: &str, format: Format) -> Result<Value, MorphoError> {
         Format::Csv => parse_delimited_to_json(input, b',', "CSV"),
         Format::Tsv => parse_delimited_to_json(input, b'\t', "TSV"),
         Format::Xml => parse_xml_to_json(input),
-        _ => Err(MorphoError::InvalidInput(format!(
+        _ => Err(PrizelError::InvalidInput(format!(
             "Desteklenmeyen veri kaynak formatı: {}",
             format.label()
         ))),
@@ -66,7 +66,7 @@ fn parse_delimited_to_json(
     input: &str,
     delimiter: u8,
     label: &str,
-) -> Result<Value, MorphoError> {
+) -> Result<Value, PrizelError> {
     let engine = EngineId::NativeRust.display_name().to_string();
     let mut reader = csv::ReaderBuilder::new()
         .delimiter(delimiter)
@@ -75,7 +75,7 @@ fn parse_delimited_to_json(
 
     let headers: Vec<String> = reader
         .headers()
-        .map_err(|err| MorphoError::ConversionFailed {
+        .map_err(|err| PrizelError::ConversionFailed {
             engine: engine.clone(),
             detail: format!("{label} başlık satırı okunamadı: {err}"),
         })?
@@ -85,7 +85,7 @@ fn parse_delimited_to_json(
 
     let mut rows = Vec::new();
     for record_res in reader.records() {
-        let record = record_res.map_err(|err| MorphoError::ConversionFailed {
+        let record = record_res.map_err(|err| PrizelError::ConversionFailed {
             engine: engine.clone(),
             detail: format!("{label} satırı okunamadı: {err}"),
         })?;
@@ -127,12 +127,12 @@ fn coerce_csv_cell(cell: &str) -> Value {
     Value::String(cell.to_string())
 }
 
-fn serialize_value(value: &Value, target: Format) -> Result<String, MorphoError> {
+fn serialize_value(value: &Value, target: Format) -> Result<String, PrizelError> {
     let engine = EngineId::NativeRust.display_name().to_string();
     match target {
         Format::Json => {
             let mut out = serde_json::to_string_pretty(value).map_err(|err| {
-                MorphoError::ConversionFailed {
+                PrizelError::ConversionFailed {
                     engine,
                     detail: format!("JSON yazılamadı: {err}"),
                 }
@@ -141,14 +141,14 @@ fn serialize_value(value: &Value, target: Format) -> Result<String, MorphoError>
             Ok(out)
         }
         Format::Yaml => serde_yaml::to_string(value).map_err(|err| {
-            MorphoError::ConversionFailed {
+            PrizelError::ConversionFailed {
                 engine,
                 detail: format!("YAML yazılamadı: {err}"),
             }
         }),
         Format::Toml => {
             let wrapped = wrap_for_toml_root(strip_nulls(value));
-            toml::to_string_pretty(&wrapped).map_err(|err| MorphoError::ConversionFailed {
+            toml::to_string_pretty(&wrapped).map_err(|err| PrizelError::ConversionFailed {
                 engine,
                 detail: format!("TOML yazılamadı: {err}"),
             })
@@ -156,7 +156,7 @@ fn serialize_value(value: &Value, target: Format) -> Result<String, MorphoError>
         Format::Csv => serialize_to_delimited(value, b',', "CSV"),
         Format::Tsv => serialize_to_delimited(value, b'\t', "TSV"),
         Format::Xml => serialize_to_xml(value),
-        _ => Err(MorphoError::InvalidInput(format!(
+        _ => Err(PrizelError::InvalidInput(format!(
             "Desteklenmeyen veri hedef formatı: {}",
             target.label()
         ))),
@@ -200,14 +200,14 @@ fn serialize_to_delimited(
     value: &Value,
     delimiter: u8,
     label: &str,
-) -> Result<String, MorphoError> {
+) -> Result<String, PrizelError> {
     let engine = EngineId::NativeRust.display_name().to_string();
 
     let rows: Vec<&Map<String, Value>> = match value {
         Value::Array(arr) => arr
             .iter()
             .map(|item| {
-                item.as_object().ok_or_else(|| MorphoError::ConversionFailed {
+                item.as_object().ok_or_else(|| PrizelError::ConversionFailed {
                     engine: engine.clone(),
                     detail: format!("{label} çıktısı için dizideki tüm öğeler nesne (satır) olmalıdır"),
                 })
@@ -219,7 +219,7 @@ fn serialize_to_delimited(
                 if let Some(Value::Array(arr)) = map.values().next() {
                     arr.iter()
                         .map(|item| {
-                            item.as_object().ok_or_else(|| MorphoError::ConversionFailed {
+                            item.as_object().ok_or_else(|| PrizelError::ConversionFailed {
                                 engine: engine.clone(),
                                 detail: format!("{label} çıktısı için liste öğeleri nesne olmalıdır"),
                             })
@@ -233,7 +233,7 @@ fn serialize_to_delimited(
             }
         }
         _ => {
-            return Err(MorphoError::ConversionFailed {
+            return Err(PrizelError::ConversionFailed {
                 engine,
                 detail: format!("Bu veri tablo/nesne yapısında olmadığı için {label} formatına çevrilemez"),
             });
@@ -241,7 +241,7 @@ fn serialize_to_delimited(
     };
 
     if rows.is_empty() {
-        return Err(MorphoError::ConversionFailed {
+        return Err(PrizelError::ConversionFailed {
             engine,
             detail: format!("Boş veri {label} formatına dönüştürülemez"),
         });
@@ -261,7 +261,7 @@ fn serialize_to_delimited(
         .delimiter(delimiter)
         .from_writer(Vec::new());
     wtr.write_record(&headers)
-        .map_err(|err| MorphoError::ConversionFailed {
+        .map_err(|err| PrizelError::ConversionFailed {
             engine: engine.clone(),
             detail: format!("{label} başlığı yazılamadı: {err}"),
         })?;
@@ -278,18 +278,18 @@ fn serialize_to_delimited(
             })
             .collect();
         wtr.write_record(&fields)
-            .map_err(|err| MorphoError::ConversionFailed {
+            .map_err(|err| PrizelError::ConversionFailed {
                 engine: engine.clone(),
                 detail: format!("{label} satırı yazılamadı: {err}"),
             })?;
     }
 
-    let bytes = wtr.into_inner().map_err(|err| MorphoError::ConversionFailed {
+    let bytes = wtr.into_inner().map_err(|err| PrizelError::ConversionFailed {
         engine: engine.clone(),
         detail: format!("{label} çıktısı tamamlanamadı: {err}"),
     })?;
 
-    String::from_utf8(bytes).map_err(|err| MorphoError::ConversionFailed {
+    String::from_utf8(bytes).map_err(|err| PrizelError::ConversionFailed {
         engine,
         detail: format!("{label} UTF-8 hatası: {err}"),
     })
@@ -334,14 +334,14 @@ impl<'a> XmlParser<'a> {
         }
     }
 
-    fn err(&self, msg: impl Into<String>) -> MorphoError {
-        MorphoError::ConversionFailed {
+    fn err(&self, msg: impl Into<String>) -> PrizelError {
+        PrizelError::ConversionFailed {
             engine: EngineId::NativeRust.display_name().to_string(),
             detail: format!("Geçersiz XML: {}", msg.into()),
         }
     }
 
-    fn skip_prolog_misc(&mut self) -> Result<(), MorphoError> {
+    fn skip_prolog_misc(&mut self) -> Result<(), PrizelError> {
         loop {
             self.skip_ws();
             if self.consume_str("<!--") {
@@ -363,7 +363,7 @@ impl<'a> XmlParser<'a> {
         Ok(())
     }
 
-    fn skip_doctype(&mut self) -> Result<(), MorphoError> {
+    fn skip_doctype(&mut self) -> Result<(), PrizelError> {
         let mut depth = 1usize;
         let mut in_bracket = false;
         while let Some(ch) = self.rest().chars().next() {
@@ -384,7 +384,7 @@ impl<'a> XmlParser<'a> {
         Err(self.err("Kapatılmamış DOCTYPE tanımı"))
     }
 
-    fn read_name(&mut self) -> Result<String, MorphoError> {
+    fn read_name(&mut self) -> Result<String, PrizelError> {
         let start = self.pos;
         while let Some(ch) = self.rest().chars().next() {
             if ch.is_alphanumeric() || matches!(ch, '_' | '-' | ':' | '.') {
@@ -399,7 +399,7 @@ impl<'a> XmlParser<'a> {
         Ok(self.src[start..self.pos].to_string())
     }
 
-    fn read_attr_value(&mut self) -> Result<String, MorphoError> {
+    fn read_attr_value(&mut self) -> Result<String, PrizelError> {
         self.skip_ws();
         let quote = match self.rest().chars().next() {
             Some(q @ ('"' | '\'')) => {
@@ -417,7 +417,7 @@ impl<'a> XmlParser<'a> {
         Ok(unescape_xml(raw))
     }
 
-    fn parse_element(&mut self) -> Result<(String, Value), MorphoError> {
+    fn parse_element(&mut self) -> Result<(String, Value), PrizelError> {
         if !self.consume_str("<") {
             return Err(self.err("'<' bekleniyordu"));
         }
@@ -617,7 +617,7 @@ fn sanitize_xml_name(raw: &str) -> String {
     }
 }
 
-fn parse_xml_to_json(input: &str) -> Result<Value, MorphoError> {
+fn parse_xml_to_json(input: &str) -> Result<Value, PrizelError> {
     let mut parser = XmlParser::new(input);
     parser.skip_prolog_misc()?;
     let (root_tag, root_val) = parser.parse_element()?;
@@ -626,7 +626,7 @@ fn parse_xml_to_json(input: &str) -> Result<Value, MorphoError> {
     Ok(Value::Object(wrapper))
 }
 
-fn serialize_to_xml(value: &Value) -> Result<String, MorphoError> {
+fn serialize_to_xml(value: &Value) -> Result<String, PrizelError> {
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     match value {
         Value::Object(map) if map.len() == 1 => {

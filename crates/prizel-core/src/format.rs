@@ -1,4 +1,4 @@
-use crate::error::{ErrorPayload, MorphoError};
+use crate::error::{ErrorPayload, PrizelError};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -418,7 +418,7 @@ impl fmt::Display for Format {
 }
 
 impl FromStr for Format {
-    type Err = MorphoError;
+    type Err = PrizelError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
@@ -478,7 +478,7 @@ impl FromStr for Format {
             "tar" => Ok(Format::Tar),
             "7z" | "sevenz" => Ok(Format::SevenZ),
             "rar" => Ok(Format::Rar),
-            other => Err(MorphoError::InvalidInput(format!(
+            other => Err(PrizelError::InvalidInput(format!(
                 "Bilinmeyen hedef format: {other}"
             ))),
         }
@@ -506,14 +506,14 @@ const ASF_MAGIC: &[u8] = &[
     0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11, 0xA6, 0xD9, 0x00, 0xAA, 0x00, 0x62, 0xCE, 0x6C,
 ];
 
-pub fn detect_from_path(path: &Path) -> Result<Format, MorphoError> {
+pub fn detect_from_path(path: &Path) -> Result<Format, PrizelError> {
     let display = path.display().to_string();
-    let meta = std::fs::metadata(path).map_err(|source| MorphoError::Io {
+    let meta = std::fs::metadata(path).map_err(|source| PrizelError::Io {
         path: display.clone(),
         source,
     })?;
     if !meta.is_file() {
-        return Err(MorphoError::structured(
+        return Err(PrizelError::structured(
             ErrorPayload::PathNotAFile {
                 path: display.clone(),
             },
@@ -521,13 +521,13 @@ pub fn detect_from_path(path: &Path) -> Result<Format, MorphoError> {
         ));
     }
 
-    let mut file = File::open(path).map_err(|source| MorphoError::Io {
+    let mut file = File::open(path).map_err(|source| PrizelError::Io {
         path: display.clone(),
         source,
     })?;
 
     let mut header = vec![0u8; 4096];
-    let n = file.read(&mut header).map_err(|source| MorphoError::Io {
+    let n = file.read(&mut header).map_err(|source| PrizelError::Io {
         path: display.clone(),
         source,
     })?;
@@ -562,7 +562,7 @@ pub fn detect_from_path(path: &Path) -> Result<Format, MorphoError> {
         {
             return Ok(Format::TarGz);
         }
-        return Err(MorphoError::UnsupportedFormat { path: display });
+        return Err(PrizelError::UnsupportedFormat { path: display });
     }
 
     // Legacy Microsoft Office OLE2 compound files (before NUL rejection)
@@ -571,7 +571,7 @@ pub fn detect_from_path(path: &Path) -> Result<Format, MorphoError> {
             Some("doc") => Ok(Format::Doc),
             Some("xls") => Ok(Format::Xls),
             Some("ppt") => Ok(Format::Ppt),
-            _ => Err(MorphoError::UnsupportedFormat { path: display }),
+            _ => Err(PrizelError::UnsupportedFormat { path: display }),
         };
     }
 
@@ -595,7 +595,7 @@ pub fn detect_from_path(path: &Path) -> Result<Format, MorphoError> {
 
     // Reject arbitrary binary files containing NUL bytes
     if header.contains(&0) {
-        return Err(MorphoError::UnsupportedFormat { path: display });
+        return Err(PrizelError::UnsupportedFormat { path: display });
     }
 
     let text = String::from_utf8_lossy(&header);
@@ -616,7 +616,7 @@ pub fn detect_from_path(path: &Path) -> Result<Format, MorphoError> {
             if lower.contains("<svg") {
                 return Ok(Format::Svg);
             }
-            return Err(MorphoError::UnsupportedFormat { path: display });
+            return Err(PrizelError::UnsupportedFormat { path: display });
         }
         Some("srt") => return Ok(Format::Srt),
         Some("vtt") => return Ok(Format::Vtt),
@@ -671,7 +671,7 @@ pub fn detect_from_path(path: &Path) -> Result<Format, MorphoError> {
         | Some("tar")
         | Some("7z")
         | Some("rar") => {
-            return Err(MorphoError::UnsupportedFormat { path: display });
+            return Err(PrizelError::UnsupportedFormat { path: display });
         }
         _ => {}
     }
@@ -686,7 +686,7 @@ pub fn detect_from_path(path: &Path) -> Result<Format, MorphoError> {
         return Ok(Format::Svg);
     }
 
-    Err(MorphoError::UnsupportedFormat { path: display })
+    Err(PrizelError::UnsupportedFormat { path: display })
 }
 
 fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
@@ -859,12 +859,12 @@ fn detect_zip_container(
     path: &Path,
     ext: Option<&str>,
     display: &str,
-) -> Result<Format, MorphoError> {
-    let file = File::open(path).map_err(|source| MorphoError::Io {
+) -> Result<Format, PrizelError> {
+    let file = File::open(path).map_err(|source| PrizelError::Io {
         path: display.to_string(),
         source,
     })?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|_| MorphoError::UnsupportedFormat {
+    let mut archive = zip::ZipArchive::new(file).map_err(|_| PrizelError::UnsupportedFormat {
         path: display.to_string(),
     })?;
 
@@ -901,7 +901,7 @@ fn detect_zip_container(
             | Some("odp")
             | Some("epub")
     ) {
-        return Err(MorphoError::UnsupportedFormat {
+        return Err(PrizelError::UnsupportedFormat {
             path: display.to_string(),
         });
     }

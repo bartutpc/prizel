@@ -262,7 +262,7 @@ export function Select<T extends string | number>({
 
       {open && (
         <div
-          className={`animate-morpho-pop absolute z-50 overflow-hidden rounded-lg border border-zinc-200 bg-white text-xs shadow-lg dark:border-zinc-700 dark:bg-zinc-900 ${
+          className={`animate-prizel-pop absolute z-50 overflow-hidden rounded-lg border border-zinc-200 bg-white text-xs shadow-lg dark:border-zinc-700 dark:bg-zinc-900 ${
             openUp ? "bottom-full mb-1" : "top-full mt-1"
           } ${
             fullWidth

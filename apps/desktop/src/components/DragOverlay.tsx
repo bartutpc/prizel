@@ -12,7 +12,7 @@ export function DragOverlay({ visible, context = "convert" }: DragOverlayProps) 
 
   return (
     <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/45 p-6 backdrop-blur-md">
-      <div className="animate-morpho-pop flex w-full max-w-md flex-col items-center justify-center rounded-2xl border-2 border-dashed border-indigo-400 bg-white/95 px-8 py-12 text-center shadow-2xl dark:bg-[#111114]/95">
+      <div className="animate-prizel-pop flex w-full max-w-md flex-col items-center justify-center rounded-2xl border-2 border-dashed border-indigo-400 bg-white/95 px-8 py-12 text-center shadow-2xl dark:bg-[#111114]/95">
         <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
           <FileUp className="h-7 w-7" />
         </div>

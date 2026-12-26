@@ -253,7 +253,7 @@ export function HistoryPanel({
       )}
 
       {entries.length === 0 ? (
-        <div className="animate-morpho-fade-up flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-14 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
+        <div className="animate-prizel-fade-up flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-14 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
             <History className="h-5 w-5" />
           </div>
@@ -277,7 +277,7 @@ export function HistoryPanel({
             return (
               <li
                 key={entry.id}
-                className="animate-morpho-fade-up rounded-xl border border-zinc-200/90 bg-white px-3.5 py-3 transition hover:border-zinc-300 dark:border-zinc-800/80 dark:bg-[#111114] dark:hover:border-zinc-700/90"
+                className="animate-prizel-fade-up rounded-xl border border-zinc-200/90 bg-white px-3.5 py-3 transition hover:border-zinc-300 dark:border-zinc-800/80 dark:bg-[#111114] dark:hover:border-zinc-700/90"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-1 items-center gap-3">

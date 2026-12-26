@@ -5,7 +5,7 @@ use crate::branding::DEFAULT_TIMEOUT_SECS;
 use crate::config::{AppConfig, ConflictPolicy, MultiPagePdfMode, VideoQuality};
 use crate::data_conv::convert_data_sync;
 use crate::engines::{EngineId, EngineRegistry};
-use crate::error::{ErrorPayload, MorphoError};
+use crate::error::{ErrorPayload, PrizelError};
 use crate::format::{clean_file_stem, detect_from_path, Format, FormatCategory};
 use crate::image_conv::convert_image_sync;
 use crate::paths::{move_file_cross_fs, resolve_output_path, TempJobDir};
@@ -403,9 +403,9 @@ pub fn resolve_route(
     source: Format,
     target: Format,
     engines: &EngineRegistry,
-) -> Result<TargetOption, MorphoError> {
+) -> Result<TargetOption, PrizelError> {
     if source == target {
-        return Err(MorphoError::structured(
+        return Err(PrizelError::structured(
             ErrorPayload::SameSourceAndTarget {
                 format: source.label().to_string(),
             },
@@ -417,7 +417,7 @@ pub fn resolve_route(
         .into_iter()
         .find(|t| t.format == target)
         .ok_or_else(|| {
-            MorphoError::structured(
+            PrizelError::structured(
                 ErrorPayload::UnsupportedConversion {
                     source: source.label().to_string(),
                     target: target.label().to_string(),
@@ -431,7 +431,7 @@ pub fn resolve_route(
         })?;
 
     if !opt.available {
-        return Err(MorphoError::EngineUnavailable {
+        return Err(PrizelError::EngineUnavailable {
             engine: opt.engine_name,
         });
     }
@@ -444,7 +444,7 @@ pub async fn convert_file(
     engines: &EngineRegistry,
     timeout: Duration,
     cancel: CancellationToken,
-) -> Result<ConversionResult, MorphoError> {
+) -> Result<ConversionResult, PrizelError> {
     convert_file_with_hooks(req, engines, timeout, cancel, None, None).await
 }
 
@@ -454,7 +454,7 @@ pub async fn convert_file_with_commit_lock(
     timeout: Duration,
     cancel: CancellationToken,
     commit_lock: Option<Arc<Mutex<()>>>,
-) -> Result<ConversionResult, MorphoError> {
+) -> Result<ConversionResult, PrizelError> {
     convert_file_with_hooks(req, engines, timeout, cancel, commit_lock, None).await
 }
 
@@ -466,9 +466,9 @@ pub async fn convert_file_with_hooks(
     commit_lock: Option<Arc<Mutex<()>>>,
     #[cfg_attr(not(feature = "external-tools"), allow(unused_variables))]
     on_progress: Option<ProgressCallback>,
-) -> Result<ConversionResult, MorphoError> {
+) -> Result<ConversionResult, PrizelError> {
     if cancel.is_cancelled() {
-        return Err(MorphoError::Cancelled);
+        return Err(PrizelError::Cancelled);
     }
 
     let started = Instant::now();
@@ -507,7 +507,7 @@ pub async fn convert_file_with_hooks(
     if is_pdf_to_images && route.engine == EngineId::PdfToPpm {
         let bin = engines
             .path_of(EngineId::PdfToPpm)
-            .ok_or_else(|| MorphoError::EngineUnavailable {
+            .ok_or_else(|| PrizelError::EngineUnavailable {
                 engine: EngineId::PdfToPpm.display_name().to_string(),
             })?;
         let rendered = run_pdftoppm(
@@ -523,11 +523,11 @@ pub async fn convert_file_with_hooks(
         .await?;
 
         if cancel.is_cancelled() {
-            return Err(MorphoError::Cancelled);
+            return Err(PrizelError::Cancelled);
         }
 
         if rendered.is_empty() {
-            return Err(MorphoError::EmptyOutput {
+            return Err(PrizelError::EmptyOutput {
                 engine: route.engine_name,
             });
         }
@@ -544,7 +544,7 @@ pub async fn convert_file_with_hooks(
                 let src = &rendered[0];
                 let sz = non_empty_file_size(src, &route.engine_name)?;
                 let dst = resolve_output_path(&target_dir, &stem, ext, options.conflict_policy)?;
-                move_file_cross_fs(src, &dst).map_err(|source| MorphoError::Io {
+                move_file_cross_fs(src, &dst).map_err(|source| PrizelError::Io {
                     path: dst.display().to_string(),
                     source,
                 })?;
@@ -560,7 +560,7 @@ pub async fn convert_file_with_hooks(
                             &format!("{stem}_sayfalar"),
                             options.conflict_policy,
                         )?;
-                        fs::create_dir_all(&subfolder).map_err(|source| MorphoError::Io {
+                        fs::create_dir_all(&subfolder).map_err(|source| PrizelError::Io {
                             path: subfolder.display().to_string(),
                             source,
                         })?;
@@ -569,7 +569,7 @@ pub async fn convert_file_with_hooks(
                             let sz = non_empty_file_size(src, &route.engine_name)?;
                             let page_name = format!("sayfa_{:0width$}.{ext}", idx + 1);
                             let dst = subfolder.join(page_name);
-                            move_file_cross_fs(src, &dst).map_err(|source| MorphoError::Io {
+                            move_file_cross_fs(src, &dst).map_err(|source| PrizelError::Io {
                                 path: dst.display().to_string(),
                                 source,
                             })?;
@@ -588,7 +588,7 @@ pub async fn convert_file_with_hooks(
                                 ext,
                                 options.conflict_policy,
                             )?;
-                            move_file_cross_fs(src, &dst).map_err(|source| MorphoError::Io {
+                            move_file_cross_fs(src, &dst).map_err(|source| PrizelError::Io {
                                 path: dst.display().to_string(),
                                 source,
                             })?;
@@ -624,7 +624,7 @@ pub async fn convert_file_with_hooks(
                 convert_image_sync(&input, dst, &out_for_task, quality)
             })
             .await
-            .map_err(|err| MorphoError::ConversionFailed {
+            .map_err(|err| PrizelError::ConversionFailed {
                 engine: EngineId::NativeRust.display_name().to_string(),
                 detail: format!("Görsel dönüştürme görevi çöktü: {err}"),
             })??;
@@ -638,7 +638,7 @@ pub async fn convert_file_with_hooks(
                 convert_data_sync(&input, src, dst, &out_for_task)
             })
             .await
-            .map_err(|err| MorphoError::ConversionFailed {
+            .map_err(|err| PrizelError::ConversionFailed {
                 engine: EngineId::NativeRust.display_name().to_string(),
                 detail: format!("Veri dönüştürme görevi çöktü: {err}"),
             })??;
@@ -652,7 +652,7 @@ pub async fn convert_file_with_hooks(
                 convert_subtitle_sync(&input, src, dst, &out_for_task)
             })
             .await
-            .map_err(|err| MorphoError::ConversionFailed {
+            .map_err(|err| PrizelError::ConversionFailed {
                 engine: EngineId::NativeRust.display_name().to_string(),
                 detail: format!("Altyazı dönüştürme görevi çöktü: {err}"),
             })??;
@@ -666,7 +666,7 @@ pub async fn convert_file_with_hooks(
                 convert_archive_sync(&input, src, dst, &out_for_task)
             })
             .await
-            .map_err(|err| MorphoError::ConversionFailed {
+            .map_err(|err| PrizelError::ConversionFailed {
                 engine: EngineId::NativeRust.display_name().to_string(),
                 detail: format!("Arşiv dönüştürme görevi çöktü: {err}"),
             })??;
@@ -691,16 +691,16 @@ pub async fn convert_file_with_hooks(
             let input = req.input_path.clone();
             let text = tokio::task::spawn_blocking(move || pdf_extract::extract_text(&input))
                 .await
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine: EngineId::NativeRust.display_name().to_string(),
                     detail: format!("PDF metin çıkarma görevi çöktü: {err}"),
                 })?
-                .map_err(|err| MorphoError::ConversionFailed {
+                .map_err(|err| PrizelError::ConversionFailed {
                     engine: EngineId::NativeRust.display_name().to_string(),
                     detail: err.to_string(),
                 })?;
             if cancel.is_cancelled() {
-                return Err(MorphoError::Cancelled);
+                return Err(PrizelError::Cancelled);
             }
             write_staged_text(&temp, &stem, "txt", &text)?
         }
@@ -708,12 +708,12 @@ pub async fn convert_file_with_hooks(
         (Format::Epub, Format::Pdf, EngineId::LibreOffice) => {
             let pandoc_bin = engines
                 .path_of(EngineId::Pandoc)
-                .ok_or_else(|| MorphoError::EngineUnavailable {
+                .ok_or_else(|| PrizelError::EngineUnavailable {
                     engine: EngineId::Pandoc.display_name().to_string(),
                 })?;
             let lo_bin = engines
                 .path_of(EngineId::LibreOffice)
-                .ok_or_else(|| MorphoError::EngineUnavailable {
+                .ok_or_else(|| PrizelError::EngineUnavailable {
                     engine: EngineId::LibreOffice.display_name().to_string(),
                 })?;
             let mid_html = temp.in_dir().join(format!("{stem}.html"));
@@ -744,7 +744,7 @@ pub async fn convert_file_with_hooks(
         (src, dst, EngineId::LibreOffice) => {
             let bin = engines
                 .path_of(EngineId::LibreOffice)
-                .ok_or_else(|| MorphoError::EngineUnavailable {
+                .ok_or_else(|| PrizelError::EngineUnavailable {
                     engine: EngineId::LibreOffice.display_name().to_string(),
                 })?;
             convert_with_libreoffice(
@@ -763,7 +763,7 @@ pub async fn convert_file_with_hooks(
         (src, dst, EngineId::Pandoc) => {
             let bin = engines
                 .path_of(EngineId::Pandoc)
-                .ok_or_else(|| MorphoError::EngineUnavailable {
+                .ok_or_else(|| PrizelError::EngineUnavailable {
                     engine: EngineId::Pandoc.display_name().to_string(),
                 })?;
             let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
@@ -784,7 +784,7 @@ pub async fn convert_file_with_hooks(
         (Format::Svg, dst, EngineId::RsvgConvert) => {
             let bin = engines
                 .path_of(EngineId::RsvgConvert)
-                .ok_or_else(|| MorphoError::EngineUnavailable {
+                .ok_or_else(|| PrizelError::EngineUnavailable {
                     engine: EngineId::RsvgConvert.display_name().to_string(),
                 })?;
             let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
@@ -806,7 +806,7 @@ pub async fn convert_file_with_hooks(
         (Format::Heic, dst, EngineId::HeifConvert) => {
             let bin = engines
                 .path_of(EngineId::HeifConvert)
-                .ok_or_else(|| MorphoError::EngineUnavailable {
+                .ok_or_else(|| PrizelError::EngineUnavailable {
                     engine: EngineId::HeifConvert.display_name().to_string(),
                 })?;
             let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
@@ -827,7 +827,7 @@ pub async fn convert_file_with_hooks(
         (Format::Avif, dst, EngineId::AvifDec) => {
             let bin = engines
                 .path_of(EngineId::AvifDec)
-                .ok_or_else(|| MorphoError::EngineUnavailable {
+                .ok_or_else(|| PrizelError::EngineUnavailable {
                     engine: EngineId::AvifDec.display_name().to_string(),
                 })?;
             let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
@@ -848,7 +848,7 @@ pub async fn convert_file_with_hooks(
         (_, Format::Avif, EngineId::AvifEnc) => {
             let bin = engines
                 .path_of(EngineId::AvifEnc)
-                .ok_or_else(|| MorphoError::EngineUnavailable {
+                .ok_or_else(|| PrizelError::EngineUnavailable {
                     engine: EngineId::AvifEnc.display_name().to_string(),
                 })?;
             let out_path = temp.out_dir().join(format!("{stem}.avif"));
@@ -868,7 +868,7 @@ pub async fn convert_file_with_hooks(
         (Format::Rar, dst, EngineId::Unrar) => {
             let bin = engines
                 .path_of(EngineId::Unrar)
-                .ok_or_else(|| MorphoError::EngineUnavailable {
+                .ok_or_else(|| PrizelError::EngineUnavailable {
                     engine: EngineId::Unrar.display_name().to_string(),
                 })?;
             let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
@@ -879,7 +879,7 @@ pub async fn convert_file_with_hooks(
         (Format::Pdf, Format::Txt, EngineId::PdfToText) => {
             let bin = engines
                 .path_of(EngineId::PdfToText)
-                .ok_or_else(|| MorphoError::EngineUnavailable {
+                .ok_or_else(|| PrizelError::EngineUnavailable {
                     engine: EngineId::PdfToText.display_name().to_string(),
                 })?;
             let out_path = temp.out_dir().join(format!("{stem}.txt"));
@@ -890,7 +890,7 @@ pub async fn convert_file_with_hooks(
         (src, dst, EngineId::Ffmpeg) => {
             let ffmpeg_bin = engines
                 .path_of(EngineId::Ffmpeg)
-                .ok_or_else(|| MorphoError::EngineUnavailable {
+                .ok_or_else(|| PrizelError::EngineUnavailable {
                     engine: EngineId::Ffmpeg.display_name().to_string(),
                 })?;
             let ffprobe_bin = engines.path_of(EngineId::Ffprobe).map(PathBuf::as_path);
@@ -916,13 +916,13 @@ pub async fn convert_file_with_hooks(
         }
         #[cfg(not(feature = "external-tools"))]
         (_, _, engine) => {
-            return Err(MorphoError::EngineUnavailable {
+            return Err(PrizelError::EngineUnavailable {
                 engine: engine.display_name().to_string(),
             });
         }
         #[cfg(feature = "external-tools")]
         _ => {
-            return Err(MorphoError::InvalidInput(format!(
+            return Err(PrizelError::InvalidInput(format!(
                 "{} → {} dönüşüm rotası yapılandırılmamış",
                 source.label(),
                 req.target_format.label()
@@ -931,7 +931,7 @@ pub async fn convert_file_with_hooks(
     };
 
     if cancel.is_cancelled() {
-        return Err(MorphoError::Cancelled);
+        return Err(PrizelError::Cancelled);
     }
 
     let size = non_empty_file_size(&staged_out, &route.engine_name)?;
@@ -945,7 +945,7 @@ pub async fn convert_file_with_hooks(
             req.target_format.extension(),
             options.conflict_policy,
         )?;
-        move_file_cross_fs(&staged_out, &dst).map_err(|source| MorphoError::Io {
+        move_file_cross_fs(&staged_out, &dst).map_err(|source| PrizelError::Io {
             path: dst.display().to_string(),
             source,
         })?;
@@ -963,22 +963,22 @@ pub async fn convert_file_with_hooks(
     })
 }
 
-fn non_empty_file_size(path: &Path, engine_name: &str) -> Result<u64, MorphoError> {
+fn non_empty_file_size(path: &Path, engine_name: &str) -> Result<u64, PrizelError> {
     let size = fs::metadata(path)
         .ok()
         .filter(|m| m.is_file())
         .map(|m| m.len())
         .unwrap_or(0);
     if size == 0 {
-        return Err(MorphoError::EmptyOutput {
+        return Err(PrizelError::EmptyOutput {
             engine: engine_name.to_string(),
         });
     }
     Ok(size)
 }
 
-fn read_utf8_lossy(path: &Path) -> Result<String, MorphoError> {
-    let bytes = fs::read(path).map_err(|source| MorphoError::Io {
+fn read_utf8_lossy(path: &Path) -> Result<String, PrizelError> {
+    let bytes = fs::read(path).map_err(|source| PrizelError::Io {
         path: path.display().to_string(),
         source,
     })?;
@@ -990,9 +990,9 @@ fn write_staged_text(
     stem: &str,
     ext: &str,
     content: &str,
-) -> Result<PathBuf, MorphoError> {
+) -> Result<PathBuf, PrizelError> {
     let out_path = temp.out_dir().join(format!("{stem}.{ext}"));
-    fs::write(&out_path, content.as_bytes()).map_err(|source| MorphoError::Io {
+    fs::write(&out_path, content.as_bytes()).map_err(|source| PrizelError::Io {
         path: out_path.display().to_string(),
         source,
     })?;
@@ -1232,7 +1232,7 @@ async fn run_ffmpeg(
     timeout: Duration,
     cancel: CancellationToken,
     on_progress: Option<ProgressCallback>,
-) -> Result<(), MorphoError> {
+) -> Result<(), PrizelError> {
     use crate::process::run_command_with_progress;
     use tokio::process::Command;
 
@@ -1376,7 +1376,7 @@ async fn run_ffmpeg(
             }
         }
         _ => {
-            return Err(MorphoError::InvalidInput(format!(
+            return Err(PrizelError::InvalidInput(format!(
                 "FFmpeg hedef formatı desteklenmiyor: {}",
                 target.label()
             )));
@@ -1426,12 +1426,12 @@ async fn run_ffmpeg(
     if !output.status.success() {
         let raw_detail = combine_process_output(&output.stderr, &output.stdout);
         if raw_detail.contains("Output file does not contain any stream") {
-            return Err(MorphoError::structured(
+            return Err(PrizelError::structured(
                 ErrorPayload::NoMediaStream,
                 "Girdi dosyasında dönüştürülecek ses veya video akışı bulunamadı",
             ));
         }
-        return Err(MorphoError::ConversionFailed {
+        return Err(PrizelError::ConversionFailed {
             engine: EngineId::Ffmpeg.display_name().to_string(),
             detail: raw_detail,
         });
@@ -1451,7 +1451,7 @@ async fn convert_with_libreoffice(
     target: Format,
     timeout: Duration,
     cancel: CancellationToken,
-) -> Result<PathBuf, MorphoError> {
+) -> Result<PathBuf, PrizelError> {
     use crate::process::run_command;
     use tokio::process::Command;
 
@@ -1460,7 +1460,7 @@ async fn convert_with_libreoffice(
             let md = read_utf8_lossy(input_path)?;
             let html = wrap_utf8_html(stem, &markdown_to_html_fragment(&md));
             let html_path = temp.in_dir().join(format!("{stem}.html"));
-            fs::write(&html_path, html.as_bytes()).map_err(|source| MorphoError::Io {
+            fs::write(&html_path, html.as_bytes()).map_err(|source| PrizelError::Io {
                 path: html_path.display().to_string(),
                 source,
             })?;
@@ -1470,7 +1470,7 @@ async fn convert_with_libreoffice(
             let raw = read_utf8_lossy(input_path)?;
             if let Some(patched) = ensure_html_utf8_meta(&raw) {
                 let html_path = temp.in_dir().join(format!("{stem}.html"));
-                fs::write(&html_path, patched.as_bytes()).map_err(|source| MorphoError::Io {
+                fs::write(&html_path, patched.as_bytes()).map_err(|source| PrizelError::Io {
                     path: html_path.display().to_string(),
                     source,
                 })?;
@@ -1510,14 +1510,14 @@ async fn convert_with_libreoffice(
 
     if !output.status.success() {
         let detail = combine_process_output(&output.stderr, &output.stdout);
-        return Err(MorphoError::ConversionFailed {
+        return Err(PrizelError::ConversionFailed {
             engine: EngineId::LibreOffice.display_name().to_string(),
             detail,
         });
     }
 
     find_staged_output(temp.out_dir(), target.extension()).ok_or_else(|| {
-        MorphoError::EmptyOutput {
+        PrizelError::EmptyOutput {
             engine: EngineId::LibreOffice.display_name().to_string(),
         }
     })
@@ -1534,7 +1534,7 @@ async fn run_pandoc(
     title_stem: &str,
     timeout: Duration,
     cancel: CancellationToken,
-) -> Result<(), MorphoError> {
+) -> Result<(), PrizelError> {
     use crate::process::run_command;
     use tokio::process::Command;
 
@@ -1546,7 +1546,7 @@ async fn run_pandoc(
         Format::Html => "html",
         Format::Epub => "epub",
         _ => {
-            return Err(MorphoError::InvalidInput(format!(
+            return Err(PrizelError::InvalidInput(format!(
                 "Pandoc kaynak formatı desteklenmiyor: {}",
                 source.label()
             )));
@@ -1562,7 +1562,7 @@ async fn run_pandoc(
         Format::Txt => "plain",
         Format::Epub => "epub",
         _ => {
-            return Err(MorphoError::InvalidInput(format!(
+            return Err(PrizelError::InvalidInput(format!(
                 "Pandoc hedef formatı desteklenmiyor: {}",
                 target.label()
             )));
@@ -1587,7 +1587,7 @@ async fn run_pandoc(
 
     let output = run_command(&mut cmd, EngineId::Pandoc.display_name(), timeout, cancel).await?;
     if !output.status.success() {
-        return Err(MorphoError::ConversionFailed {
+        return Err(PrizelError::ConversionFailed {
             engine: EngineId::Pandoc.display_name().to_string(),
             detail: combine_process_output(&output.stderr, &output.stdout),
         });
@@ -1608,7 +1608,7 @@ async fn run_rsvg_convert(
     jpeg_quality: u8,
     timeout: Duration,
     cancel: CancellationToken,
-) -> Result<(), MorphoError> {
+) -> Result<(), PrizelError> {
     use crate::process::run_command;
     use tokio::process::Command;
 
@@ -1627,7 +1627,7 @@ async fn run_rsvg_convert(
         )
         .await?;
         if !output.status.success() {
-            return Err(MorphoError::ConversionFailed {
+            return Err(PrizelError::ConversionFailed {
                 engine: EngineId::RsvgConvert.display_name().to_string(),
                 detail: combine_process_output(&output.stderr, &output.stdout),
             });
@@ -1659,7 +1659,7 @@ async fn run_rsvg_convert(
     )
     .await?;
     if !output.status.success() {
-        return Err(MorphoError::ConversionFailed {
+        return Err(PrizelError::ConversionFailed {
             engine: EngineId::RsvgConvert.display_name().to_string(),
             detail: combine_process_output(&output.stderr, &output.stdout),
         });
@@ -1671,7 +1671,7 @@ async fn run_rsvg_convert(
             convert_image_sync(&tmp_png, target, &out_clone, jpeg_quality)
         })
         .await
-        .map_err(|err| MorphoError::ConversionFailed {
+        .map_err(|err| PrizelError::ConversionFailed {
             engine: EngineId::RsvgConvert.display_name().to_string(),
             detail: format!("SVG son işleme görevi çöktü: {err}"),
         })??;
@@ -1691,7 +1691,7 @@ async fn run_heif_convert(
     jpeg_quality: u8,
     timeout: Duration,
     cancel: CancellationToken,
-) -> Result<(), MorphoError> {
+) -> Result<(), PrizelError> {
     use crate::process::run_command;
     use tokio::process::Command;
 
@@ -1708,7 +1708,7 @@ async fn run_heif_convert(
     )
     .await?;
     if !output.status.success() {
-        return Err(MorphoError::ConversionFailed {
+        return Err(PrizelError::ConversionFailed {
             engine: EngineId::HeifConvert.display_name().to_string(),
             detail: combine_process_output(&output.stderr, &output.stdout),
         });
@@ -1717,13 +1717,13 @@ async fn run_heif_convert(
     let actual_png = if decoded_png.exists() {
         decoded_png
     } else {
-        find_staged_output(temp.in_dir(), "png").ok_or_else(|| MorphoError::EmptyOutput {
+        find_staged_output(temp.in_dir(), "png").ok_or_else(|| PrizelError::EmptyOutput {
             engine: EngineId::HeifConvert.display_name().to_string(),
         })?
     };
 
     if target == Format::Png {
-        move_file_cross_fs(&actual_png, output_path).map_err(|source| MorphoError::Io {
+        move_file_cross_fs(&actual_png, output_path).map_err(|source| PrizelError::Io {
             path: output_path.display().to_string(),
             source,
         })?;
@@ -1735,7 +1735,7 @@ async fn run_heif_convert(
         convert_image_sync(&actual_png, target, &out_clone, jpeg_quality)
     })
     .await
-    .map_err(|err| MorphoError::ConversionFailed {
+    .map_err(|err| PrizelError::ConversionFailed {
         engine: EngineId::HeifConvert.display_name().to_string(),
         detail: format!("HEIC son işleme görevi çöktü: {err}"),
     })??;
@@ -1754,7 +1754,7 @@ async fn run_avifdec(
     jpeg_quality: u8,
     timeout: Duration,
     cancel: CancellationToken,
-) -> Result<(), MorphoError> {
+) -> Result<(), PrizelError> {
     use crate::process::run_command;
     use tokio::process::Command;
 
@@ -1767,7 +1767,7 @@ async fn run_avifdec(
     cmd.arg(input_path).arg(&decoded_png);
     let output = run_command(&mut cmd, EngineId::AvifDec.display_name(), timeout, cancel).await?;
     if !output.status.success() {
-        return Err(MorphoError::ConversionFailed {
+        return Err(PrizelError::ConversionFailed {
             engine: EngineId::AvifDec.display_name().to_string(),
             detail: combine_process_output(&output.stderr, &output.stdout),
         });
@@ -1779,7 +1779,7 @@ async fn run_avifdec(
             convert_image_sync(&decoded_png, target, &out_clone, jpeg_quality)
         })
         .await
-        .map_err(|err| MorphoError::ConversionFailed {
+        .map_err(|err| PrizelError::ConversionFailed {
             engine: EngineId::AvifDec.display_name().to_string(),
             detail: format!("AVIF son işleme görevi çöktü: {err}"),
         })??;
@@ -1797,7 +1797,7 @@ async fn run_avifenc(
     jpeg_quality: u8,
     timeout: Duration,
     cancel: CancellationToken,
-) -> Result<(), MorphoError> {
+) -> Result<(), PrizelError> {
     use crate::process::run_command;
     use tokio::process::Command;
 
@@ -1806,7 +1806,7 @@ async fn run_avifenc(
     let png_clone = normalized_png.clone();
     tokio::task::spawn_blocking(move || convert_image_sync(&src_clone, Format::Png, &png_clone, 100))
         .await
-        .map_err(|err| MorphoError::ConversionFailed {
+        .map_err(|err| PrizelError::ConversionFailed {
             engine: EngineId::AvifEnc.display_name().to_string(),
             detail: format!("AVIF ön işleme görevi çöktü: {err}"),
         })??;
@@ -1821,7 +1821,7 @@ async fn run_avifenc(
         .arg(output_path);
     let output = run_command(&mut cmd, EngineId::AvifEnc.display_name(), timeout, cancel).await?;
     if !output.status.success() {
-        return Err(MorphoError::ConversionFailed {
+        return Err(PrizelError::ConversionFailed {
             engine: EngineId::AvifEnc.display_name().to_string(),
             detail: combine_process_output(&output.stderr, &output.stdout),
         });
@@ -1839,12 +1839,12 @@ async fn run_unrar(
     target: Format,
     timeout: Duration,
     cancel: CancellationToken,
-) -> Result<(), MorphoError> {
+) -> Result<(), PrizelError> {
     use crate::process::run_command;
     use tokio::process::Command;
 
     let extract_dir = temp.in_dir().join("unrar_out");
-    fs::create_dir_all(&extract_dir).map_err(|source| MorphoError::Io {
+    fs::create_dir_all(&extract_dir).map_err(|source| PrizelError::Io {
         path: extract_dir.display().to_string(),
         source,
     })?;
@@ -1860,7 +1860,7 @@ async fn run_unrar(
 
     let output = run_command(&mut cmd, EngineId::Unrar.display_name(), timeout, cancel).await?;
     if !output.status.success() {
-        return Err(MorphoError::ConversionFailed {
+        return Err(PrizelError::ConversionFailed {
             engine: EngineId::Unrar.display_name().to_string(),
             detail: combine_process_output(&output.stderr, &output.stdout),
         });
@@ -1869,7 +1869,7 @@ async fn run_unrar(
     let out_clone = output_path.to_path_buf();
     tokio::task::spawn_blocking(move || pack_directory_to_archive_sync(&extract_dir, target, &out_clone))
         .await
-        .map_err(|err| MorphoError::ConversionFailed {
+        .map_err(|err| PrizelError::ConversionFailed {
             engine: EngineId::Unrar.display_name().to_string(),
             detail: format!("RAR yeniden paketleme görevi çöktü: {err}"),
         })??;
@@ -1884,7 +1884,7 @@ async fn run_pdftotext(
     output_path: &Path,
     timeout: Duration,
     cancel: CancellationToken,
-) -> Result<(), MorphoError> {
+) -> Result<(), PrizelError> {
     use crate::process::run_command;
     use tokio::process::Command;
 
@@ -1903,7 +1903,7 @@ async fn run_pdftotext(
     .await?;
 
     if !output.status.success() {
-        return Err(MorphoError::ConversionFailed {
+        return Err(PrizelError::ConversionFailed {
             engine: EngineId::PdfToText.display_name().to_string(),
             detail: combine_process_output(&output.stderr, &output.stdout),
         });
@@ -1923,7 +1923,7 @@ async fn run_pdftoppm(
     jpeg_quality: u8,
     timeout: Duration,
     cancel: CancellationToken,
-) -> Result<Vec<PathBuf>, MorphoError> {
+) -> Result<Vec<PathBuf>, PrizelError> {
     use crate::process::run_command;
     use tokio::process::Command;
 
@@ -1939,7 +1939,7 @@ async fn run_pdftoppm(
                 .arg(format!("quality={}", jpeg_quality.clamp(1, 100)));
         }
         _ => {
-            return Err(MorphoError::InvalidInput(format!(
+            return Err(PrizelError::InvalidInput(format!(
                 "pdftoppm hedef formatı desteklenmiyor: {}",
                 target.label()
             )));
@@ -1960,14 +1960,14 @@ async fn run_pdftoppm(
     .await?;
 
     if !output.status.success() {
-        return Err(MorphoError::ConversionFailed {
+        return Err(PrizelError::ConversionFailed {
             engine: EngineId::PdfToPpm.display_name().to_string(),
             detail: combine_process_output(&output.stderr, &output.stdout),
         });
     }
 
     let mut files: Vec<PathBuf> = fs::read_dir(out_dir)
-        .map_err(|source| MorphoError::Io {
+        .map_err(|source| PrizelError::Io {
             path: out_dir.display().to_string(),
             source,
         })?

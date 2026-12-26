@@ -1,5 +1,5 @@
 use crate::engines::EngineId;
-use crate::error::MorphoError;
+use crate::error::PrizelError;
 use crate::format::Format;
 use std::fs;
 use std::path::Path;
@@ -9,8 +9,8 @@ pub fn convert_subtitle_sync(
     source: Format,
     target: Format,
     staged_out: &Path,
-) -> Result<(), MorphoError> {
-    let raw = fs::read_to_string(input).map_err(|source_err| MorphoError::Io {
+) -> Result<(), PrizelError> {
+    let raw = fs::read_to_string(input).map_err(|source_err| PrizelError::Io {
         path: input.display().to_string(),
         source: source_err,
     })?;
@@ -20,7 +20,7 @@ pub fn convert_subtitle_sync(
         (Format::Srt, Format::Vtt) => srt_to_vtt(&content),
         (Format::Vtt, Format::Srt) => vtt_to_srt(&content),
         _ => {
-            return Err(MorphoError::InvalidInput(format!(
+            return Err(PrizelError::InvalidInput(format!(
                 "Desteklenmeyen altyazı dönüşümü: {} → {}",
                 source.label(),
                 target.label()
@@ -29,12 +29,12 @@ pub fn convert_subtitle_sync(
     };
 
     if converted.trim().is_empty() {
-        return Err(MorphoError::EmptyOutput {
+        return Err(PrizelError::EmptyOutput {
             engine: EngineId::NativeRust.display_name().to_string(),
         });
     }
 
-    fs::write(staged_out, converted.as_bytes()).map_err(|source_err| MorphoError::Io {
+    fs::write(staged_out, converted.as_bytes()).map_err(|source_err| PrizelError::Io {
         path: staged_out.display().to_string(),
         source: source_err,
     })

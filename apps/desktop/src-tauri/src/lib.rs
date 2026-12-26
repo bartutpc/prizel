@@ -1,16 +1,16 @@
-use morpho_core::config::{AppConfig, ConfigStore};
-use morpho_core::converter::{inspect_file, ConversionOptions, InspectedFile};
-use morpho_core::engines::{EngineInfo, EngineRegistry};
-use morpho_core::error::ErrorPayload;
-use morpho_core::format::{clean_file_stem, detect_from_path, Format};
-use morpho_core::history::{HistoryEntry, HistoryStore};
-use morpho_core::image_conv::write_images_as_pdf;
-use morpho_core::paths::{cleanup_stale_temp_dirs, resolve_output_path};
-use morpho_core::pdf_tools::{
+use prizel_core::config::{AppConfig, ConfigStore};
+use prizel_core::converter::{inspect_file, ConversionOptions, InspectedFile};
+use prizel_core::engines::{EngineInfo, EngineRegistry};
+use prizel_core::error::ErrorPayload;
+use prizel_core::format::{clean_file_stem, detect_from_path, Format};
+use prizel_core::history::{HistoryEntry, HistoryStore};
+use prizel_core::image_conv::write_images_as_pdf;
+use prizel_core::paths::{cleanup_stale_temp_dirs, resolve_output_path};
+use prizel_core::pdf_tools::{
     merge_pdfs_sync, parse_page_ranges, pdf_page_count, split_pdf_all_pages_sync,
     split_pdf_extract_range_sync,
 };
-use morpho_core::queue::{run_parallel_queue, JobItem, JobStatus, JobUpdate, QueueController};
+use prizel_core::queue::{run_parallel_queue, JobItem, JobStatus, JobUpdate, QueueController};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
@@ -116,7 +116,7 @@ fn cleanup_temp() -> usize {
 #[tauri::command]
 async fn get_image_thumbnail(path: String) -> Result<String, ErrorPayload> {
     tokio::task::spawn_blocking(move || {
-        morpho_core::image_conv::generate_thumbnail_data_url(std::path::Path::new(&path), 96)
+        prizel_core::image_conv::generate_thumbnail_data_url(std::path::Path::new(&path), 96)
     })
     .await
     .map_err(|err| ErrorPayload::InvalidInput {
@@ -474,7 +474,11 @@ pub fn run() {
             let config_dir = app
                 .path()
                 .app_config_dir()
-                .unwrap_or_else(|_| std::env::temp_dir().join("morpho-config"));
+                .unwrap_or_else(|_| std::env::temp_dir().join("prizel-config"));
+            if let Some(parent) = config_dir.parent() {
+                let legacy_dir = parent.join(prizel_core::branding::LEGACY_APP_ID);
+                let _ = prizel_core::config::migrate_legacy_app_dir(&config_dir, &legacy_dir);
+            }
             let config_store = ConfigStore::new(config_dir.clone());
             let config = config_store.load();
             let history_store = Arc::new(Mutex::new(HistoryStore::new(config_dir)));
@@ -491,5 +495,5 @@ pub fn run() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("Morpho başlatılırken hata oluştu");
+        .expect("Prizel başlatılırken hata oluştu");
 }

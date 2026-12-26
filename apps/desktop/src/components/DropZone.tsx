@@ -117,7 +117,7 @@ export function DropZone({
       aria-disabled={disabled}
       onClick={handleContainerClick}
       onKeyDown={handleContainerKeyDown}
-      className={`animate-morpho-fade-up flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center transition dark:border-zinc-800 dark:bg-[#111114] ${
+      className={`animate-prizel-fade-up flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center transition dark:border-zinc-800 dark:bg-[#111114] ${
         disabled
           ? "cursor-not-allowed opacity-70"
           : "cursor-pointer hover:border-indigo-400/70 hover:bg-indigo-50/15 dark:hover:border-indigo-500/40 dark:hover:bg-indigo-500/[0.03]"

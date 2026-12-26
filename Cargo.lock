@@ -2399,61 +2399,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "morpho-cli"
-version = "0.5.1-beta.1"
-dependencies = [
- "clap",
- "morpho-core",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "morpho-core"
-version = "0.5.1-beta.1"
-dependencies = [
- "base64 0.23.1",
- "csv",
- "ego-tree",
- "flate2",
- "image",
- "libc",
- "lopdf",
- "pdf-extract",
- "pulldown-cmark",
- "scraper",
- "serde",
- "serde_json",
- "serde_yaml",
- "sevenz-rust2",
- "tar",
- "thiserror 2.0.24",
- "tokio",
- "tokio-util",
- "toml",
- "url",
- "uuid",
- "which",
- "zip",
-]
-
-[[package]]
-name = "morpho-desktop"
-version = "0.5.1-beta.1"
-dependencies = [
- "morpho-core",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tokio",
- "tokio-util",
- "uuid",
-]
-
-[[package]]
 name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3095,6 +3040,61 @@ name = "precomputed-hash"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
+
+[[package]]
+name = "prizel-cli"
+version = "1.0.0"
+dependencies = [
+ "clap",
+ "prizel-core",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "prizel-core"
+version = "1.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "csv",
+ "ego-tree",
+ "flate2",
+ "image",
+ "libc",
+ "lopdf",
+ "pdf-extract",
+ "pulldown-cmark",
+ "scraper",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sevenz-rust2",
+ "tar",
+ "thiserror 2.0.24",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "url",
+ "uuid",
+ "which",
+ "zip",
+]
+
+[[package]]
+name = "prizel-desktop"
+version = "1.0.0"
+dependencies = [
+ "prizel-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
 
 [[package]]
 name = "proc-macro-crate"

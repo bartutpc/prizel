@@ -60,15 +60,30 @@ export function Sidebar({
       {/* Desktop Left Sidebar */}
       <aside className="hidden w-56 shrink-0 flex-col border-r border-zinc-200/90 bg-white px-3 py-4 dark:border-zinc-800/80 dark:bg-[#0d0d10] md:flex">
         <div className="mb-6 flex items-center gap-2.5 px-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-indigo-700 shadow-sm shadow-indigo-500/20">
-            <div className="h-2.5 w-2.5 rotate-45 rounded-[2px] border-2 border-white" />
-          </div>
+          <svg
+            viewBox="0 0 512 512"
+            className="h-7 w-7 shrink-0 rounded-lg shadow-sm shadow-indigo-500/20"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="prizel-mark-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#312e81" />
+                <stop offset="52%" stopColor="#4f46e5" />
+                <stop offset="100%" stopColor="#7c3aed" />
+              </linearGradient>
+            </defs>
+            <rect width="512" height="512" rx="112" fill="url(#prizel-mark-bg)" />
+            <polygon points="256,104 136,256 256,224" fill="#ffffff" />
+            <polygon points="256,104 376,256 256,224" fill="#c7d2fe" />
+            <polygon points="136,256 256,408 256,224" fill="#67e8f9" fillOpacity="0.92" />
+            <polygon points="376,256 256,408 256,224" fill="#e9d5ff" fillOpacity="0.92" />
+          </svg>
           <div className="flex items-baseline gap-2">
             <span className="text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-              Morpho
+              Prizel
             </span>
             <span className="font-mono text-[10px] font-medium text-zinc-400 dark:text-zinc-500">
-              v0.5.1-beta
+              v1.0.0
             </span>
           </div>
         </div>
@@ -154,13 +169,28 @@ export function Sidebar({
       {/* Mobile / Narrow Top Header */}
       <header className="flex items-center justify-between border-b border-zinc-200/90 bg-white px-4 py-2.5 dark:border-zinc-800/80 dark:bg-[#0d0d10] md:hidden">
         <div className="flex items-center gap-2">
-          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-gradient-to-br from-indigo-500 to-indigo-700">
-            <div className="h-2 w-2 rotate-45 rounded-[1px] border-2 border-white" />
-          </div>
+          <svg
+            viewBox="0 0 512 512"
+            className="h-6 w-6 shrink-0 rounded-md"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="prizel-mark-bg-sm" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#312e81" />
+                <stop offset="52%" stopColor="#4f46e5" />
+                <stop offset="100%" stopColor="#7c3aed" />
+              </linearGradient>
+            </defs>
+            <rect width="512" height="512" rx="112" fill="url(#prizel-mark-bg-sm)" />
+            <polygon points="256,104 136,256 256,224" fill="#ffffff" />
+            <polygon points="256,104 376,256 256,224" fill="#c7d2fe" />
+            <polygon points="136,256 256,408 256,224" fill="#67e8f9" fillOpacity="0.92" />
+            <polygon points="376,256 256,408 256,224" fill="#e9d5ff" fillOpacity="0.92" />
+          </svg>
           <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            Morpho
+            Prizel
           </span>
-          <span className="font-mono text-[10px] text-zinc-400">v0.5.1</span>
+          <span className="font-mono text-[10px] text-zinc-400">v1.0.0</span>
         </div>
         <button
           type="button"

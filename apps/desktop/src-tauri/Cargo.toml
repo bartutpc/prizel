@@ -1,18 +1,18 @@
 [package]
-name = "morpho-desktop"
+name = "prizel-desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "morpho_desktop_lib"
+name = "prizel_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-morpho-core = { path = "../../../crates/morpho-core" }
+prizel-core = { path = "../../../crates/prizel-core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
