@@ -252,6 +252,90 @@ export function isEncodedVideoFormat(format: Format | null): boolean {
   );
 }
 
+export interface FormatCatalogEntry {
+  format: Format;
+  label: string;
+  category: FormatCategory;
+  extensions: string[];
+  engine: EngineId;
+}
+
+export const FORMAT_CATALOG: FormatCatalogEntry[] = [
+  // Documents & E-Books (9)
+  { format: "pdf", label: "PDF", category: "document", extensions: [".pdf"], engine: "native_rust" },
+  { format: "docx", label: "DOCX", category: "document", extensions: [".docx"], engine: "libre_office" },
+  { format: "doc", label: "DOC", category: "document", extensions: [".doc"], engine: "libre_office" },
+  { format: "odt", label: "ODT", category: "document", extensions: [".odt"], engine: "libre_office" },
+  { format: "rtf", label: "RTF", category: "document", extensions: [".rtf"], engine: "libre_office" },
+  { format: "markdown", label: "MD", category: "document", extensions: [".md", ".markdown"], engine: "native_rust" },
+  { format: "html", label: "HTML", category: "document", extensions: [".html", ".htm"], engine: "native_rust" },
+  { format: "txt", label: "TXT", category: "document", extensions: [".txt"], engine: "native_rust" },
+  { format: "epub", label: "EPUB", category: "document", extensions: [".epub"], engine: "pandoc" },
+  // Spreadsheets (3)
+  { format: "xlsx", label: "XLSX", category: "spreadsheet", extensions: [".xlsx"], engine: "libre_office" },
+  { format: "ods", label: "ODS", category: "spreadsheet", extensions: [".ods"], engine: "libre_office" },
+  { format: "xls", label: "XLS", category: "spreadsheet", extensions: [".xls"], engine: "libre_office" },
+  // Presentations (3)
+  { format: "pptx", label: "PPTX", category: "presentation", extensions: [".pptx"], engine: "libre_office" },
+  { format: "odp", label: "ODP", category: "presentation", extensions: [".odp"], engine: "libre_office" },
+  { format: "ppt", label: "PPT", category: "presentation", extensions: [".ppt"], engine: "libre_office" },
+  // Images & Vector (9)
+  { format: "png", label: "PNG", category: "image", extensions: [".png"], engine: "native_rust" },
+  { format: "jpg", label: "JPG", category: "image", extensions: [".jpg", ".jpeg"], engine: "native_rust" },
+  { format: "webp", label: "WebP", category: "image", extensions: [".webp"], engine: "native_rust" },
+  { format: "bmp", label: "BMP", category: "image", extensions: [".bmp"], engine: "native_rust" },
+  { format: "tiff", label: "TIFF", category: "image", extensions: [".tif", ".tiff"], engine: "native_rust" },
+  { format: "ico", label: "ICO", category: "image", extensions: [".ico"], engine: "native_rust" },
+  { format: "svg", label: "SVG", category: "image", extensions: [".svg"], engine: "rsvg_convert" },
+  { format: "heic", label: "HEIC", category: "image", extensions: [".heic", ".heif"], engine: "heif_convert" },
+  { format: "avif", label: "AVIF", category: "image", extensions: [".avif"], engine: "avif_dec" },
+  // Video (9)
+  { format: "mp4", label: "MP4", category: "video", extensions: [".mp4"], engine: "ffmpeg" },
+  { format: "mkv", label: "MKV", category: "video", extensions: [".mkv"], engine: "ffmpeg" },
+  { format: "webm", label: "WebM", category: "video", extensions: [".webm"], engine: "ffmpeg" },
+  { format: "mov", label: "MOV", category: "video", extensions: [".mov"], engine: "ffmpeg" },
+  { format: "avi", label: "AVI", category: "video", extensions: [".avi"], engine: "ffmpeg" },
+  { format: "flv", label: "FLV", category: "video", extensions: [".flv"], engine: "ffmpeg" },
+  { format: "wmv", label: "WMV", category: "video", extensions: [".wmv"], engine: "ffmpeg" },
+  { format: "ts", label: "TS", category: "video", extensions: [".ts"], engine: "ffmpeg" },
+  { format: "gif", label: "GIF", category: "video", extensions: [".gif"], engine: "ffmpeg" },
+  // Audio (9)
+  { format: "mp3", label: "MP3", category: "audio", extensions: [".mp3"], engine: "ffmpeg" },
+  { format: "wav", label: "WAV", category: "audio", extensions: [".wav"], engine: "ffmpeg" },
+  { format: "flac", label: "FLAC", category: "audio", extensions: [".flac"], engine: "ffmpeg" },
+  { format: "ogg", label: "OGG", category: "audio", extensions: [".ogg"], engine: "ffmpeg" },
+  { format: "m4a", label: "M4A", category: "audio", extensions: [".m4a"], engine: "ffmpeg" },
+  { format: "opus", label: "OPUS", category: "audio", extensions: [".opus"], engine: "ffmpeg" },
+  { format: "aac", label: "AAC", category: "audio", extensions: [".aac"], engine: "ffmpeg" },
+  { format: "aiff", label: "AIFF", category: "audio", extensions: [".aiff", ".aif"], engine: "ffmpeg" },
+  { format: "wma", label: "WMA", category: "audio", extensions: [".wma"], engine: "ffmpeg" },
+  // Data (6)
+  { format: "json", label: "JSON", category: "data", extensions: [".json"], engine: "native_rust" },
+  { format: "yaml", label: "YAML", category: "data", extensions: [".yaml", ".yml"], engine: "native_rust" },
+  { format: "toml", label: "TOML", category: "data", extensions: [".toml"], engine: "native_rust" },
+  { format: "csv", label: "CSV", category: "data", extensions: [".csv"], engine: "native_rust" },
+  { format: "tsv", label: "TSV", category: "data", extensions: [".tsv"], engine: "native_rust" },
+  { format: "xml", label: "XML", category: "data", extensions: [".xml"], engine: "native_rust" },
+  // Subtitles (3)
+  { format: "srt", label: "SRT", category: "subtitle", extensions: [".srt"], engine: "native_rust" },
+  { format: "vtt", label: "VTT", category: "subtitle", extensions: [".vtt"], engine: "native_rust" },
+  { format: "ass", label: "ASS", category: "subtitle", extensions: [".ass", ".ssa"], engine: "ffmpeg" },
+  // Archives (5)
+  { format: "zip", label: "ZIP", category: "archive", extensions: [".zip"], engine: "native_rust" },
+  { format: "targz", label: "TAR.GZ", category: "archive", extensions: [".tar.gz", ".tgz"], engine: "native_rust" },
+  { format: "tar", label: "TAR", category: "archive", extensions: [".tar"], engine: "native_rust" },
+  { format: "7z", label: "7Z", category: "archive", extensions: [".7z"], engine: "native_rust" },
+  { format: "rar", label: "RAR", category: "archive", extensions: [".rar"], engine: "unrar" },
+];
+
+const FORMAT_CATEGORY_MAP = new Map<Format, FormatCategory>(
+  FORMAT_CATALOG.map((entry) => [entry.format, entry.category]),
+);
+
+export function getFormatCategory(format: Format): FormatCategory {
+  return FORMAT_CATEGORY_MAP.get(format) ?? "document";
+}
+
 export async function getEngines(): Promise<EngineInfo[]> {
   return invoke<EngineInfo[]>("get_engines");
 }

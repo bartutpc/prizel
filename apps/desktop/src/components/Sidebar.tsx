@@ -15,6 +15,7 @@ export type AppTab = "convert" | "pdf_tools" | "history" | "settings";
 interface SidebarProps {
   activeTab: AppTab;
   queueCount: number;
+  queueRunning: boolean;
   historyCount: number;
   theme: ThemeMode;
   onTabChange: (tab: AppTab) => void;
@@ -37,6 +38,7 @@ const NAV_ITEMS: Array<{ id: AppTab; labelKey: TranslationKey; icon: typeof Arro
 export function Sidebar({
   activeTab,
   queueCount,
+  queueRunning,
   historyCount,
   theme,
   onTabChange,
@@ -66,7 +68,7 @@ export function Sidebar({
               Morpho
             </span>
             <span className="font-mono text-[10px] font-medium text-zinc-400 dark:text-zinc-500">
-              v0.5-beta
+              v0.5.1-beta
             </span>
           </div>
         </div>
@@ -102,12 +104,15 @@ export function Sidebar({
                 </span>
                 {badge > 0 && (
                   <span
-                    className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none ${
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none ${
                       active
                         ? "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
                         : "bg-zinc-200/80 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
                     }`}
                   >
+                    {id === "convert" && queueRunning && (
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
+                    )}
                     {badge}
                   </span>
                 )}
@@ -155,7 +160,7 @@ export function Sidebar({
           <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Morpho
           </span>
-          <span className="font-mono text-[10px] text-zinc-400">v0.5</span>
+          <span className="font-mono text-[10px] text-zinc-400">v0.5.1</span>
         </div>
         <button
           type="button"
@@ -187,7 +192,10 @@ export function Sidebar({
               <Icon className="h-4 w-4 shrink-0" />
               <span className="max-w-full truncate">{label}</span>
               {badge > 0 && (
-                <span className="absolute right-2 top-0.5 rounded-full bg-indigo-500 px-1 font-mono text-[9px] font-semibold leading-tight text-white">
+                <span className="absolute right-2 top-0.5 inline-flex items-center gap-0.5 rounded-full bg-indigo-500 px-1 font-mono text-[9px] font-semibold leading-tight text-white">
+                  {id === "convert" && queueRunning && (
+                    <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
+                  )}
                   {badge}
                 </span>
               )}

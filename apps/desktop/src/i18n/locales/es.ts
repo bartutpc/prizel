@@ -14,6 +14,10 @@ export const es: Translations = {
   "common.clear": "Limpiar",
   "common.cancel": "Cancelar",
   "common.dismiss": "Cerrar",
+  "common.close": "Cerrar",
+  "common.all": "Todos",
+  "common.searchFormat": "Buscar formato...",
+  "common.noResults": "No se encontraron resultados.",
   "common.pageCount": "{count} págs.",
   "common.fileCount": "{count} archivos",
 
@@ -61,11 +65,20 @@ export const es: Translations = {
   "convert.dragOverlayTitle": "Suelta los archivos aquí",
   "convert.dragOverlaySubtitle":
     "Los archivos compatibles se añadirán directamente a la cola.",
+  "convert.dragOverlayPdfSubtitle": "Los archivos se añadirán a la herramienta PDF activa.",
+  "convert.exploreFormats": "Ver {count} formatos",
   "convert.outputDirTooltip": "Cada archivo se guarda en su carpeta de origen",
   "convert.start": "Convertir",
   "convert.startWithCount": "Convertir ({count})",
   "convert.bulkTargetLabel": "Destino en lote · {count} archivos",
   "convert.bulkSelectFormat": "Elegir formato",
+
+  // Format catalog modal
+  "catalog.title": "Formatos compatibles",
+  "catalog.subtitle":
+    "{count} formatos compatibles localmente; el estado de cada motor se muestra abajo.",
+  "catalog.searchPlaceholder": "Buscar formato o extensión (ej. heic, epub, mkv)...",
+  "catalog.formatsCount": "{count} formatos",
 
   // Queue progress bar
   "queue.progressSummary": "{completed} / {total} completados",
@@ -139,6 +152,11 @@ export const es: Translations = {
   "pdfTools.toastSplitError": "Error al dividir PDF",
   "pdfTools.toastImagesCreated": "PDF de {count} páginas creado",
   "pdfTools.toastImagesError": "No se pudo crear el PDF",
+  "pdfTools.dropNonPdfWarning": "Se omitieron los archivos que no son PDF",
+  "pdfTools.dropNonImageWarning":
+    "Imágenes no compatibles omitidas (PNG, JPG, WebP, BMP, TIFF, ICO)",
+  "pdfTools.dropPdfAdded": "Se añadieron {count} PDF a la lista de unión",
+  "pdfTools.dropImagesAdded": "Se añadieron {count} imágenes a la lista",
 
   // History
   "history.title": "Historial de conversiones",
@@ -149,6 +167,11 @@ export const es: Translations = {
   "history.emptyDesc": "Los archivos convertidos aparecerán aquí automáticamente.",
   "history.noMatch": "No hay registros que coincidan con \"{query}\".",
   "history.removeTitle": "Eliminar registro",
+  "history.statTotal": "Total tareas",
+  "history.statOutputSize": "Salida total",
+  "history.statAvgDuration": "Tiempo prom.",
+  "history.requeue": "Reencolar",
+  "history.requeueTitle": "Volver a añadir este archivo a la cola",
 
   // Settings
   "settings.title": "Ajustes",
@@ -251,6 +274,8 @@ export const es: Translations = {
   "toasts.historyRemoveError": "No se pudo eliminar el registro",
   "toasts.historyCleared": "Historial de conversiones borrado",
   "toasts.historyClearError": "No se pudo borrar el historial",
+  "toasts.requeued": "Archivo añadido de nuevo a la cola",
+  "toasts.requeueError": "No se pudo reencolar el archivo",
   "toasts.revealError": "No se pudo mostrar en carpeta",
 
   // Backend / structured errors

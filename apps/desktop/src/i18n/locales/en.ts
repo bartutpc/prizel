@@ -14,6 +14,10 @@ export const en: Translations = {
   "common.clear": "Clear",
   "common.cancel": "Cancel",
   "common.dismiss": "Dismiss",
+  "common.close": "Close",
+  "common.all": "All",
+  "common.searchFormat": "Search format...",
+  "common.noResults": "No matching results found.",
   "common.pageCount": "{count} pages",
   "common.fileCount": "{count} files",
 
@@ -61,11 +65,20 @@ export const en: Translations = {
   "convert.dragOverlayTitle": "Drop files here",
   "convert.dragOverlaySubtitle":
     "Supported files are added directly to the conversion queue.",
+  "convert.dragOverlayPdfSubtitle": "Files will be added to the active PDF tool.",
+  "convert.exploreFormats": "Explore {count} formats",
   "convert.outputDirTooltip": "Each file is saved to its own source folder",
   "convert.start": "Convert",
   "convert.startWithCount": "Convert ({count})",
   "convert.bulkTargetLabel": "Bulk target · {count} files",
   "convert.bulkSelectFormat": "Select format",
+
+  // Format catalog modal
+  "catalog.title": "Supported Formats",
+  "catalog.subtitle":
+    "{count} formats are supported locally; external engine status is shown below.",
+  "catalog.searchPlaceholder": "Search format or extension (e.g. heic, epub, mkv)...",
+  "catalog.formatsCount": "{count} formats",
 
   // Queue progress bar
   "queue.progressSummary": "{completed} / {total} completed",
@@ -139,6 +152,11 @@ export const en: Translations = {
   "pdfTools.toastSplitError": "Split failed",
   "pdfTools.toastImagesCreated": "Created {count}-page PDF",
   "pdfTools.toastImagesError": "Could not create PDF",
+  "pdfTools.dropNonPdfWarning": "Non-PDF files skipped",
+  "pdfTools.dropNonImageWarning":
+    "Unsupported images skipped (PNG, JPG, WebP, BMP, TIFF, ICO)",
+  "pdfTools.dropPdfAdded": "Added {count} PDF(s) to merge list",
+  "pdfTools.dropImagesAdded": "Added {count} image(s) to list",
 
   // History
   "history.title": "Conversion History",
@@ -149,6 +167,11 @@ export const en: Translations = {
   "history.emptyDesc": "Files you convert will automatically appear here.",
   "history.noMatch": "No entries match \"{query}\".",
   "history.removeTitle": "Remove entry",
+  "history.statTotal": "Total jobs",
+  "history.statOutputSize": "Total output",
+  "history.statAvgDuration": "Avg. time",
+  "history.requeue": "Re-queue",
+  "history.requeueTitle": "Add this file back to the conversion queue",
 
   // Settings
   "settings.title": "Settings",
@@ -251,6 +274,8 @@ export const en: Translations = {
   "toasts.historyRemoveError": "Could not remove history entry",
   "toasts.historyCleared": "Conversion history cleared",
   "toasts.historyClearError": "Could not clear history",
+  "toasts.requeued": "File added back to queue",
+  "toasts.requeueError": "Could not re-queue file",
   "toasts.revealError": "Could not reveal file in folder",
 
   // Backend / structured errors

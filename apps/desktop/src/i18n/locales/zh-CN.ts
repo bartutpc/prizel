@@ -14,6 +14,10 @@ export const zhCN: Translations = {
   "common.clear": "清空",
   "common.cancel": "取消",
   "common.dismiss": "关闭",
+  "common.close": "关闭",
+  "common.all": "全部",
+  "common.searchFormat": "搜索格式...",
+  "common.noResults": "未找到匹配结果。",
   "common.pageCount": "{count} 页",
   "common.fileCount": "{count} 个文件",
 
@@ -58,11 +62,19 @@ export const zhCN: Translations = {
   "convert.pickFiles": "选择文件",
   "convert.dragOverlayTitle": "将文件拖放到此处",
   "convert.dragOverlaySubtitle": "受支持的文件将直接添加到转换队列。",
+  "convert.dragOverlayPdfSubtitle": "文件将添加到当前 PDF 工具。",
+  "convert.exploreFormats": "查看 {count} 种格式",
   "convert.outputDirTooltip": "每个文件保存到各自的源文件夹",
   "convert.start": "开始转换",
   "convert.startWithCount": "开始转换 ({count})",
   "convert.bulkTargetLabel": "批量目标 · {count} 个文件",
   "convert.bulkSelectFormat": "选择格式",
+
+  // Format catalog modal
+  "catalog.title": "支持的格式",
+  "catalog.subtitle": "本地支持 {count} 种格式；外部引擎状态如下。",
+  "catalog.searchPlaceholder": "搜索格式或扩展名（例如 heic、epub、mkv）...",
+  "catalog.formatsCount": "{count} 种格式",
 
   // Queue progress bar
   "queue.progressSummary": "已完成 {completed} / {total}",
@@ -134,6 +146,11 @@ export const zhCN: Translations = {
   "pdfTools.toastSplitError": "拆分失败",
   "pdfTools.toastImagesCreated": "已生成 {count} 页 PDF",
   "pdfTools.toastImagesError": "无法生成 PDF",
+  "pdfTools.dropNonPdfWarning": "已跳过非 PDF 文件",
+  "pdfTools.dropNonImageWarning":
+    "已跳过不支持的图片（PNG、JPG、WebP、BMP、TIFF、ICO）",
+  "pdfTools.dropPdfAdded": "已添加 {count} 个 PDF 到合并列表",
+  "pdfTools.dropImagesAdded": "已添加 {count} 张图片到列表",
 
   // History
   "history.title": "转换历史",
@@ -144,6 +161,11 @@ export const zhCN: Translations = {
   "history.emptyDesc": "转换完成的文件会自动显示在此处。",
   "history.noMatch": "未找到与“{query}”匹配的记录。",
   "history.removeTitle": "删除记录",
+  "history.statTotal": "总任务数",
+  "history.statOutputSize": "总输出大小",
+  "history.statAvgDuration": "平均耗时",
+  "history.requeue": "重新入队",
+  "history.requeueTitle": "将此文件重新添加到转换队列",
 
   // Settings
   "settings.title": "设置",
@@ -246,6 +268,8 @@ export const zhCN: Translations = {
   "toasts.historyRemoveError": "无法删除历史记录",
   "toasts.historyCleared": "转换历史已清空",
   "toasts.historyClearError": "无法清空历史记录",
+  "toasts.requeued": "文件已重新添加到队列",
+  "toasts.requeueError": "无法重新加入队列",
   "toasts.revealError": "无法在文件夹中显示",
 
   // Backend / structured errors

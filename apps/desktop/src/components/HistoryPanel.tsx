@@ -2,6 +2,7 @@ import {
   ArrowRight,
   Braces,
   Captions,
+  CornerUpLeft,
   FileArchive,
   FileSpreadsheet,
   FileText,
@@ -16,20 +17,34 @@ import {
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useI18n } from "../i18n";
-import type { FormatCategory, HistoryEntry } from "../lib/tauri";
+import { useI18n, type TranslationKey } from "../i18n";
+import type { Format, FormatCategory, HistoryEntry } from "../lib/tauri";
 
 interface HistoryPanelProps {
   entries: HistoryEntry[];
   onReveal: (path: string) => void;
+  onRequeue: (inputPath: string, targetFormat: Format) => void;
   onRemove: (id: string) => void;
   onClear: () => void;
 }
 
+const CATEGORY_LABEL_KEYS: Record<FormatCategory, TranslationKey> = {
+  document: "category.document",
+  spreadsheet: "category.spreadsheet",
+  presentation: "category.presentation",
+  image: "category.image",
+  video: "category.video",
+  audio: "category.audio",
+  data: "category.data",
+  subtitle: "category.subtitle",
+  archive: "category.archive",
+};
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 function categoryBadge(category: FormatCategory): {
@@ -89,16 +104,36 @@ function categoryBadge(category: FormatCategory): {
 export function HistoryPanel({
   entries,
   onReveal,
+  onRequeue,
   onRemove,
   onClear,
 }: HistoryPanelProps) {
   const { t, getEngineName, formatDuration, formatTimestamp } = useI18n();
   const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<FormatCategory | "all">("all");
+
+  const stats = useMemo(() => {
+    const totalBytes = entries.reduce((acc, e) => acc + e.output_size_bytes, 0);
+    const totalDuration = entries.reduce((acc, e) => acc + e.duration_ms, 0);
+    const avgDuration = entries.length > 0 ? Math.round(totalDuration / entries.length) : 0;
+    return { totalBytes, avgDuration };
+  }, [entries]);
+
+  const presentCategories = useMemo(() => {
+    const counts = new Map<FormatCategory, number>();
+    for (const entry of entries) {
+      counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
+    }
+    return Array.from(counts.entries());
+  }, [entries]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return entries;
     return entries.filter((entry) => {
+      if (categoryFilter !== "all" && entry.category !== categoryFilter) {
+        return false;
+      }
+      if (!q) return true;
       const engineLabel = getEngineName(entry.engine, entry.engine_name);
       return (
         entry.input_name.toLowerCase().includes(q) ||
@@ -108,7 +143,7 @@ export function HistoryPanel({
         engineLabel.toLowerCase().includes(q)
       );
     });
-  }, [entries, getEngineName, query]);
+  }, [categoryFilter, entries, getEngineName, query]);
 
   return (
     <div className="space-y-4 pb-6">
@@ -135,29 +170,90 @@ export function HistoryPanel({
       </div>
 
       {entries.length > 0 && (
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("history.searchPlaceholder")}
-            className="w-full rounded-lg border border-zinc-300 bg-white py-2 pl-9 pr-8 text-xs text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-xl border border-zinc-200/90 bg-white px-3.5 py-2.5 dark:border-zinc-800/80 dark:bg-[#111114]">
+            <p className="text-[10px] font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+              {t("history.statTotal")}
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              {entries.length}
+            </p>
+          </div>
+          <div className="rounded-xl border border-zinc-200/90 bg-white px-3.5 py-2.5 dark:border-zinc-800/80 dark:bg-[#111114]">
+            <p className="text-[10px] font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+              {t("history.statOutputSize")}
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              {formatBytes(stats.totalBytes)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-zinc-200/90 bg-white px-3.5 py-2.5 dark:border-zinc-800/80 dark:bg-[#111114]">
+            <p className="text-[10px] font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+              {t("history.statAvgDuration")}
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              {formatDuration(stats.avgDuration)}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {entries.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("history.searchPlaceholder")}
+              className="w-full rounded-lg border border-zinc-300 bg-white py-2 pl-9 pr-8 text-xs text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {presentCategories.length >= 2 && (
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCategoryFilter("all")}
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                  categoryFilter === "all"
+                    ? "border-indigo-500 bg-indigo-500/15 text-indigo-700 dark:border-indigo-400 dark:text-indigo-200"
+                    : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-400 dark:hover:border-zinc-700"
+                }`}
+              >
+                {t("common.all")} ({entries.length})
+              </button>
+              {presentCategories.map(([cat, count]) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                    categoryFilter === cat
+                      ? "border-indigo-500 bg-indigo-500/15 text-indigo-700 dark:border-indigo-400 dark:text-indigo-200"
+                      : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#111114] dark:text-zinc-400 dark:hover:border-zinc-700"
+                  }`}
+                >
+                  {t(CATEGORY_LABEL_KEYS[cat])} ({count})
+                </button>
+              ))}
+            </div>
           )}
         </div>
       )}
 
       {entries.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-14 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
+        <div className="animate-morpho-fade-up flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-14 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
             <History className="h-5 w-5" />
           </div>
@@ -170,7 +266,7 @@ export function HistoryPanel({
         </div>
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-zinc-200 bg-white px-4 py-8 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-400">
-          {t("history.noMatch", { query })}
+          {query ? t("history.noMatch", { query }) : t("common.noResults")}
         </div>
       ) : (
         <ul className="space-y-2">
@@ -181,7 +277,7 @@ export function HistoryPanel({
             return (
               <li
                 key={entry.id}
-                className="rounded-xl border border-zinc-200/90 bg-white px-3.5 py-3 transition hover:border-zinc-300 dark:border-zinc-800/80 dark:bg-[#111114] dark:hover:border-zinc-700/90"
+                className="animate-morpho-fade-up rounded-xl border border-zinc-200/90 bg-white px-3.5 py-3 transition hover:border-zinc-300 dark:border-zinc-800/80 dark:bg-[#111114] dark:hover:border-zinc-700/90"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -219,10 +315,20 @@ export function HistoryPanel({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                  <div className="flex items-center gap-1.5">
+                    <span className="mr-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">
                       {formatTimestamp(entry.timestamp_ms)}
                     </span>
+
+                    <button
+                      type="button"
+                      onClick={() => onRequeue(entry.input_path, entry.target_format)}
+                      title={t("history.requeueTitle")}
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700 transition hover:border-indigo-400/60 hover:bg-indigo-50/60 hover:text-indigo-700 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-500/50 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-300"
+                    >
+                      <CornerUpLeft className="h-3 w-3" />
+                      <span className="hidden sm:inline">{t("history.requeue")}</span>
+                    </button>
 
                     <button
                       type="button"

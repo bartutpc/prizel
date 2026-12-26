@@ -54,7 +54,7 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
           <div
             key={toast.id}
             role="status"
-            className={`pointer-events-auto flex items-start gap-2.5 rounded-xl border bg-white/95 p-3 shadow-lg backdrop-blur dark:bg-[#141418]/95 ${meta.borderClass}`}
+            className={`animate-morpho-fade-up pointer-events-auto flex items-start gap-2.5 rounded-xl border bg-white/95 p-3 shadow-lg backdrop-blur dark:bg-[#141418]/95 ${meta.borderClass}`}
           >
             <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${meta.iconClass}`} />
             <div className="min-w-0 flex-1">

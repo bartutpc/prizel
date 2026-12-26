@@ -18,8 +18,9 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { useI18n } from "../i18n";
+import { useI18n, type TranslationKey } from "../i18n";
 import {
+  getFormatCategory,
   isEncodedVideoFormat,
   isLossyAudioFormat,
   type Format,
@@ -29,6 +30,18 @@ import {
   type VideoQuality,
 } from "../lib/tauri";
 import { Select } from "./Select";
+
+const CATEGORY_LABEL_KEYS: Record<FormatCategory, TranslationKey> = {
+  document: "category.document",
+  spreadsheet: "category.spreadsheet",
+  presentation: "category.presentation",
+  image: "category.image",
+  video: "category.video",
+  audio: "category.audio",
+  data: "category.data",
+  subtitle: "category.subtitle",
+  archive: "category.archive",
+};
 
 export interface QueueRow {
   id: string;
@@ -231,10 +244,31 @@ export function FileList({
           row.sourceFormat !== "avif";
         const thumbUrl = hasNativePreview ? thumbnails[row.path] : undefined;
 
+        const targetCatSet = new Set(row.targets.map((opt) => getFormatCategory(opt.format)));
+        const useGroups = targetCatSet.size >= 2;
+        const groupedTargets = useGroups
+          ? [...row.targets].sort((a, b) => {
+              const ca = getFormatCategory(a.format);
+              const cb = getFormatCategory(b.format);
+              if (ca === cb) return 0;
+              return ca === row.category ? -1 : cb === row.category ? 1 : ca.localeCompare(cb);
+            })
+          : row.targets;
+
+        const sizeDeltaPct =
+          isCompleted &&
+          row.status.state === "completed" &&
+          row.sizeBytes > 0 &&
+          row.status.output_size_bytes > 0
+            ? Math.round(
+                ((row.status.output_size_bytes - row.sizeBytes) / row.sizeBytes) * 100,
+              )
+            : null;
+
         return (
           <li
             key={row.id}
-            className="rounded-xl border border-zinc-200/90 bg-white p-3.5 transition hover:border-zinc-300 dark:border-zinc-800/80 dark:bg-[#111114] dark:hover:border-zinc-700/90"
+            className="animate-morpho-fade-up rounded-xl border border-zinc-200/90 bg-white p-3.5 transition hover:border-zinc-300 dark:border-zinc-800/80 dark:bg-[#111114] dark:hover:border-zinc-700/90"
           >
             {/* Top layer: preview/icon + name/meta + status/actions */}
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -378,13 +412,17 @@ export function FileList({
               </div>
             </div>
 
-            {/* Real per-job progress bar for FFmpeg media jobs */}
-            {isRunning && runProgress !== null && (
+            {/* Per-job progress bar: real % for FFmpeg, subtle indeterminate bar otherwise */}
+            {isRunning && (
               <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800/90">
-                <div
-                  style={{ width: `${Math.max(2, runProgress)}%` }}
-                  className="h-full rounded-full bg-indigo-500 transition-all duration-150"
-                />
+                {runProgress !== null ? (
+                  <div
+                    style={{ width: `${Math.max(2, runProgress)}%` }}
+                    className="h-full rounded-full bg-indigo-500 transition-all duration-150"
+                  />
+                ) : (
+                  <div className="animate-morpho-indeterminate h-full w-2/5 rounded-full bg-indigo-500/80" />
+                )}
               </div>
             )}
 
@@ -400,9 +438,12 @@ export function FileList({
                   disabled={!canEditTarget}
                   title={t("fileList.targetFormatTitle")}
                   onChange={(fmt) => onTargetChange(row.id, fmt)}
-                  options={row.targets.map((opt) => ({
+                  options={groupedTargets.map((opt) => ({
                     value: opt.format,
                     label: opt.label,
+                    group: useGroups
+                      ? t(CATEGORY_LABEL_KEYS[getFormatCategory(opt.format)])
+                      : undefined,
                     hint: !opt.available
                       ? t("fileList.engineRequired", {
                           engine: getEngineName(opt.engine, opt.engine_name),
@@ -467,13 +508,26 @@ export function FileList({
               </div>
 
               {isCompleted && row.status.state === "completed" && (
-                <p className="max-w-full truncate text-[11px] text-zinc-500 dark:text-zinc-400">
-                  {t("fileList.outputLabel")}{" "}
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">
-                    {baseName(row.status.output_path)}
-                  </span>{" "}
-                  · {formatBytes(row.status.output_size_bytes)}
-                </p>
+                <div className="flex max-w-full items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <p className="truncate">
+                    {t("fileList.outputLabel")}{" "}
+                    <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                      {baseName(row.status.output_path)}
+                    </span>{" "}
+                    · {formatBytes(row.status.output_size_bytes)}
+                  </p>
+                  {sizeDeltaPct !== null && Math.abs(sizeDeltaPct) >= 1 && (
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none ${
+                        sizeDeltaPct < 0
+                          ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                          : "bg-amber-500/12 text-amber-700 dark:text-amber-300"
+                      }`}
+                    >
+                      {sizeDeltaPct < 0 ? `${sizeDeltaPct}%` : `+${sizeDeltaPct}%`}
+                    </span>
+                  )}
+                </div>
               )}
             </div>
 

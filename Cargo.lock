@@ -2400,7 +2400,7 @@ dependencies = [
 
 [[package]]
 name = "morpho-cli"
-version = "0.5.0-beta.1"
+version = "0.5.1-beta.1"
 dependencies = [
  "clap",
  "morpho-core",
@@ -2410,7 +2410,7 @@ dependencies = [
 
 [[package]]
 name = "morpho-core"
-version = "0.5.0-beta.1"
+version = "0.5.1-beta.1"
 dependencies = [
  "base64 0.23.1",
  "csv",
@@ -2439,7 +2439,7 @@ dependencies = [
 
 [[package]]
 name = "morpho-desktop"
-version = "0.5.0-beta.1"
+version = "0.5.1-beta.1"
 dependencies = [
  "morpho-core",
  "serde",

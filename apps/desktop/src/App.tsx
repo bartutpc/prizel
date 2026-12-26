@@ -4,6 +4,7 @@ import { BulkTargetBar } from "./components/BulkTargetBar";
 import { DragOverlay } from "./components/DragOverlay";
 import { DropZone } from "./components/DropZone";
 import { FileList, type QueueRow } from "./components/FileList";
+import { FormatCatalogModal } from "./components/FormatCatalogModal";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { PdfToolsPanel } from "./components/PdfToolsPanel";
 import { QueueProgressBar } from "./components/QueueProgressBar";
@@ -100,6 +101,8 @@ export default function App() {
   const [dragging, setDragging] = useState(false);
   const [outputDir, setOutputDir] = useState<string | null>(null);
   const [queueRunning, setQueueRunning] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catalogCategory, setCatalogCategory] = useState<FormatCategory | "all">("all");
 
   const rowCounter = useRef(0);
   const toastCounter = useRef(0);
@@ -111,10 +114,20 @@ export default function App() {
   const queueRunningRef = useRef(false);
   const mountedRef = useRef(true);
   const i18nRef = useRef({ t, formatError });
+  const activeTabRef = useRef<AppTab>("convert");
+  const pdfDropHandlerRef = useRef<((paths: string[]) => void) | null>(null);
 
   rowsRef.current = rows;
   queueRunningRef.current = queueRunning;
   i18nRef.current = { t, formatError };
+  activeTabRef.current = activeTab;
+
+  const registerPdfDropHandler = useCallback(
+    (handler: ((paths: string[]) => void) | null) => {
+      pdfDropHandlerRef.current = handler;
+    },
+    [],
+  );
 
   useEffect(() => {
     setLanguage(config.language);
@@ -363,7 +376,12 @@ export default function App() {
         if (active) setDragging(isOver);
       },
       onDrop: (paths) => {
-        if (active) void addPathsRef.current(paths);
+        if (!active) return;
+        if (activeTabRef.current === "pdf_tools" && pdfDropHandlerRef.current) {
+          pdfDropHandlerRef.current(paths);
+        } else {
+          void addPathsRef.current(paths);
+        }
       },
     }).then((unlisten) => {
       if (active) cleanups.push(unlisten);
@@ -688,6 +706,81 @@ export default function App() {
     );
   };
 
+  const handleOpenCatalog = useCallback((category: FormatCategory | "all" = "all") => {
+    setCatalogCategory(category);
+    setCatalogOpen(true);
+  }, []);
+
+  const handleRequeueFromHistory = useCallback(
+    async (inputPath: string, targetFormat: Format) => {
+      try {
+        const [file] = await inspectFiles([inputPath]);
+        if (!file || file.error || !file.format || !file.format_label || !file.category) {
+          const reason = file?.error_payload
+            ? formatError(file.error_payload)
+            : (file?.error ?? t("errors.unsupportedGeneric"));
+          pushToast("error", t("toasts.requeueError"), reason);
+          return;
+        }
+
+        const preferredTarget = file.targets.some(
+          (opt) => opt.format === targetFormat && opt.available,
+        )
+          ? targetFormat
+          : pickDefaultTarget(file.targets);
+
+        const existing = rowsRef.current.find((r) => r.path === file.path);
+        if (existing) {
+          setRows((prev) =>
+            prev.map((row) =>
+              row.id === existing.id
+                ? {
+                    ...row,
+                    targets: file.targets,
+                    targetFormat: preferredTarget,
+                    status: { state: "idle" },
+                  }
+                : row,
+            ),
+          );
+        } else {
+          rowCounter.current += 1;
+          const nextRow: QueueRow = {
+            id: `job-${rowCounter.current}-${Date.now()}`,
+            path: file.path,
+            fileName: file.file_name,
+            sizeBytes: file.size_bytes,
+            category: file.category,
+            sourceFormat: file.format,
+            sourceLabel: file.format_label,
+            targets: file.targets,
+            targetFormat: preferredTarget,
+            jpegQualityOverride: null,
+            dpiOverride: null,
+            audioBitrateOverride: null,
+            videoQualityOverride: null,
+            status: { state: "idle" },
+          };
+          setRows((prev) => [...prev, nextRow]);
+          if (
+            nextRow.category === "image" &&
+            nextRow.sourceFormat !== "svg" &&
+            nextRow.sourceFormat !== "heic" &&
+            nextRow.sourceFormat !== "avif"
+          ) {
+            loadThumbnail(nextRow.path);
+          }
+        }
+
+        setActiveTab("convert");
+        pushToast("info", t("toasts.requeued"), file.file_name);
+      } catch (err) {
+        pushToast("error", t("toasts.requeueError"), formatError(err));
+      }
+    },
+    [formatError, loadThumbnail, pushToast, t],
+  );
+
   const runnableCount = rows.filter(isRowRunnable).length;
 
   return (
@@ -695,6 +788,7 @@ export default function App() {
       <Sidebar
         activeTab={activeTab}
         queueCount={rows.length}
+        queueRunning={queueRunning}
         historyCount={history.length}
         theme={config.theme}
         onTabChange={setActiveTab}
@@ -719,6 +813,7 @@ export default function App() {
                   compact={rows.length > 0}
                   disabled={queueRunning}
                   onPickFiles={() => void handlePickFiles()}
+                  onOpenCatalog={handleOpenCatalog}
                 />
 
                 <QueueProgressBar
@@ -813,6 +908,7 @@ export default function App() {
                 defaultJpegQuality={config.jpeg_quality}
                 onReveal={handleReveal}
                 onNotify={pushToast}
+                onRegisterDropHandler={registerPdfDropHandler}
               />
             )}
 
@@ -820,6 +916,9 @@ export default function App() {
               <HistoryPanel
                 entries={history}
                 onReveal={handleReveal}
+                onRequeue={(inputPath, targetFormat) =>
+                  void handleRequeueFromHistory(inputPath, targetFormat)
+                }
                 onRemove={(id) => void handleRemoveHistory(id)}
                 onClear={() => void handleClearHistory()}
               />
@@ -916,7 +1015,16 @@ export default function App() {
         )}
       </div>
 
-      <DragOverlay visible={dragging} />
+      <FormatCatalogModal
+        open={catalogOpen}
+        initialCategory={catalogCategory}
+        engines={engines}
+        onClose={() => setCatalogOpen(false)}
+      />
+      <DragOverlay
+        visible={dragging}
+        context={activeTab === "pdf_tools" ? "pdf_tools" : "convert"}
+      />
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );

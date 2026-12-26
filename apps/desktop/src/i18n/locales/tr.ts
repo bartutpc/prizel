@@ -12,6 +12,10 @@ export const tr = {
   "common.clear": "Temizle",
   "common.cancel": "İptal Et",
   "common.dismiss": "Kapat",
+  "common.close": "Kapat",
+  "common.all": "Tümü",
+  "common.searchFormat": "Format ara...",
+  "common.noResults": "Eşleşen sonuç bulunamadı.",
   "common.pageCount": "{count} sayfa",
   "common.fileCount": "{count} dosya",
 
@@ -59,11 +63,20 @@ export const tr = {
   "convert.dragOverlayTitle": "Dosyaları buraya bırak",
   "convert.dragOverlaySubtitle":
     "Desteklenen dosyalar doğrudan dönüştürme kuyruğuna eklenir.",
+  "convert.dragOverlayPdfSubtitle": "Dosyalar aktif PDF aracına eklenecek.",
+  "convert.exploreFormats": "{count} formatı incele",
   "convert.outputDirTooltip": "Her dosya kendi klasörüne kaydedilir",
   "convert.start": "Dönüştür",
   "convert.startWithCount": "Dönüştür ({count})",
   "convert.bulkTargetLabel": "Toplu hedef · {count} dosya",
   "convert.bulkSelectFormat": "Format seç",
+
+  // Format catalog modal
+  "catalog.title": "Desteklenen Formatlar",
+  "catalog.subtitle":
+    "{count} format yerel olarak desteklenir; harici motor durumu aşağıda görünür.",
+  "catalog.searchPlaceholder": "Format veya uzantı ara (ör. heic, epub, mkv)...",
+  "catalog.formatsCount": "{count} format",
 
   // Queue progress bar
   "queue.progressSummary": "{completed} / {total} tamamlandı",
@@ -138,6 +151,11 @@ export const tr = {
   "pdfTools.toastSplitError": "Bölme başarısız",
   "pdfTools.toastImagesCreated": "{count} sayfalık PDF oluşturuldu",
   "pdfTools.toastImagesError": "PDF oluşturulamadı",
+  "pdfTools.dropNonPdfWarning": "PDF olmayan dosyalar atlandı",
+  "pdfTools.dropNonImageWarning":
+    "Desteklenmeyen görseller atlandı (PNG, JPG, WebP, BMP, TIFF, ICO)",
+  "pdfTools.dropPdfAdded": "{count} PDF birleştirme listesine eklendi",
+  "pdfTools.dropImagesAdded": "{count} görsel listeye eklendi",
 
   // History
   "history.title": "Dönüştürme Geçmişi",
@@ -148,6 +166,11 @@ export const tr = {
   "history.emptyDesc": "Dönüştürdüğün dosyalar burada otomatik olarak listelenir.",
   "history.noMatch": "\"{query}\" ile eşleşen kayıt bulunamadı.",
   "history.removeTitle": "Kaydı sil",
+  "history.statTotal": "Toplam işlem",
+  "history.statOutputSize": "Toplam çıktı",
+  "history.statAvgDuration": "Ort. süre",
+  "history.requeue": "Tekrar Ekle",
+  "history.requeueTitle": "Bu dosyayı dönüştürme kuyruğuna tekrar ekle",
 
   // Settings
   "settings.title": "Ayarlar",
@@ -251,6 +274,8 @@ export const tr = {
   "toasts.historyRemoveError": "Geçmiş kaydı silinemedi",
   "toasts.historyCleared": "Dönüştürme geçmişi temizlendi",
   "toasts.historyClearError": "Geçmiş temizlenemedi",
+  "toasts.requeued": "Dosya kuyruğa tekrar eklendi",
+  "toasts.requeueError": "Dosya kuyruğa eklenemedi",
   "toasts.revealError": "Klasörde gösterilemedi",
 
   // Backend / structured errors

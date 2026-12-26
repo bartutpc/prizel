@@ -50,3 +50,55 @@
 *::-webkit-scrollbar-thumb:hover {
   background-color: rgba(113, 113, 122, 0.55);
 }
+
+/* Motion primitives (Refined Minimal) */
+@keyframes morpho-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes morpho-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes morpho-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.animate-morpho-fade-up {
+  animation: morpho-fade-up 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-morpho-pop {
+  animation: morpho-pop 110ms ease-out both;
+}
+
+.animate-morpho-indeterminate {
+  animation: morpho-indeterminate 1.3s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-morpho-fade-up,
+  .animate-morpho-pop,
+  .animate-morpho-indeterminate {
+    animation: none !important;
+  }
+}

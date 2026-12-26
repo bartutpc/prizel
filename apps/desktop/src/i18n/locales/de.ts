@@ -14,6 +14,10 @@ export const de: Translations = {
   "common.clear": "Leeren",
   "common.cancel": "Abbrechen",
   "common.dismiss": "Schließen",
+  "common.close": "Schließen",
+  "common.all": "Alle",
+  "common.searchFormat": "Format suchen...",
+  "common.noResults": "Keine Treffer gefunden.",
   "common.pageCount": "{count} Seiten",
   "common.fileCount": "{count} Dateien",
 
@@ -61,11 +65,20 @@ export const de: Translations = {
   "convert.dragOverlayTitle": "Dateien hier ablegen",
   "convert.dragOverlaySubtitle":
     "Unterstützte Dateien werden direkt zur Warteschlange hinzugefügt.",
+  "convert.dragOverlayPdfSubtitle": "Dateien werden zum aktiven PDF-Tool hinzugefügt.",
+  "convert.exploreFormats": "{count} Formate ansehen",
   "convert.outputDirTooltip": "Jede Datei wird im eigenen Quellordner gespeichert",
   "convert.start": "Konvertieren",
   "convert.startWithCount": "Konvertieren ({count})",
   "convert.bulkTargetLabel": "Sammelziel · {count} Dateien",
   "convert.bulkSelectFormat": "Format wählen",
+
+  // Format catalog modal
+  "catalog.title": "Unterstützte Formate",
+  "catalog.subtitle":
+    "{count} Formate werden lokal unterstützt; der Engine-Status steht unten.",
+  "catalog.searchPlaceholder": "Format oder Endung suchen (z. B. heic, epub, mkv)...",
+  "catalog.formatsCount": "{count} Formate",
 
   // Queue progress bar
   "queue.progressSummary": "{completed} / {total} fertig",
@@ -139,6 +152,11 @@ export const de: Translations = {
   "pdfTools.toastSplitError": "Teilen fehlgeschlagen",
   "pdfTools.toastImagesCreated": "PDF mit {count} Seiten erstellt",
   "pdfTools.toastImagesError": "PDF konnte nicht erstellt werden",
+  "pdfTools.dropNonPdfWarning": "Nicht-PDF-Dateien übersprungen",
+  "pdfTools.dropNonImageWarning":
+    "Nicht unterstützte Bilder übersprungen (PNG, JPG, WebP, BMP, TIFF, ICO)",
+  "pdfTools.dropPdfAdded": "{count} PDF(s) zur Liste hinzugefügt",
+  "pdfTools.dropImagesAdded": "{count} Bild(er) zur Liste hinzugefügt",
 
   // History
   "history.title": "Konvertierungsverlauf",
@@ -149,6 +167,11 @@ export const de: Translations = {
   "history.emptyDesc": "Konvertierte Dateien erscheinen automatisch hier.",
   "history.noMatch": "Keine Einträge für \"{query}\" gefunden.",
   "history.removeTitle": "Eintrag löschen",
+  "history.statTotal": "Gesamt",
+  "history.statOutputSize": "Ausgabe gesamt",
+  "history.statAvgDuration": "Ø Dauer",
+  "history.requeue": "Erneut",
+  "history.requeueTitle": "Datei erneut in die Warteschlange legen",
 
   // Settings
   "settings.title": "Einstellungen",
@@ -251,6 +274,8 @@ export const de: Translations = {
   "toasts.historyRemoveError": "Verlaufseintrag konnte nicht gelöscht werden",
   "toasts.historyCleared": "Verlauf geleert",
   "toasts.historyClearError": "Verlauf konnte nicht geleert werden",
+  "toasts.requeued": "Datei erneut zur Warteschlange hinzugefügt",
+  "toasts.requeueError": "Datei konnte nicht eingereiht werden",
   "toasts.revealError": "Datei konnte nicht im Ordner gezeigt werden",
 
   // Backend / structured errors

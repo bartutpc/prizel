@@ -13,9 +13,10 @@ import {
   Scissors,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n";
 import {
+  getImageThumbnail,
   imagesToSinglePdf,
   inspectPdf,
   pdfMerge,
@@ -30,11 +31,33 @@ import {
 type PdfMode = "merge" | "split" | "images";
 type SplitMode = "range" | "all";
 
+const SUPPORTED_IMAGE_EXTS = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+  "bmp",
+  "tif",
+  "tiff",
+  "ico",
+]);
+
+function hasExtension(path: string, allowed: Set<string>): boolean {
+  const dot = path.lastIndexOf(".");
+  if (dot < 0) return false;
+  return allowed.has(path.slice(dot + 1).toLowerCase());
+}
+
 interface PdfToolsPanelProps {
   defaultOutputDir: string | null;
   defaultJpegQuality: number;
   onReveal: (path: string) => void;
-  onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
+  onNotify: (
+    kind: "success" | "error" | "warning" | "info",
+    title: string,
+    detail?: string,
+  ) => void;
+  onRegisterDropHandler?: (handler: ((paths: string[]) => void) | null) => void;
 }
 
 function baseName(fullPath: string): string {
@@ -58,6 +81,7 @@ export function PdfToolsPanel({
   defaultJpegQuality,
   onReveal,
   onNotify,
+  onRegisterDropHandler,
 }: PdfToolsPanelProps) {
   const { t, formatError, formatDuration, formatPercent } = useI18n();
   const [mode, setMode] = useState<PdfMode>("merge");
@@ -78,9 +102,103 @@ export function PdfToolsPanel({
 
   // Images -> single PDF state
   const [imageFiles, setImageFiles] = useState<string[]>([]);
+  const [imageThumbs, setImageThumbs] = useState<Record<string, string>>({});
   const [imagesName, setImagesName] = useState("galeri");
   const [imagesOutDir, setImagesOutDir] = useState<string | null>(defaultOutputDir);
   const [imagesQuality, setImagesQuality] = useState(defaultJpegQuality);
+
+  const thumbRequestedRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadThumb = useCallback((path: string) => {
+    if (thumbRequestedRef.current.has(path)) return;
+    thumbRequestedRef.current.add(path);
+    void getImageThumbnail(path)
+      .then((dataUrl) => {
+        if (mountedRef.current) {
+          setImageThumbs((prev) => ({ ...prev, [path]: dataUrl }));
+        }
+      })
+      .catch(() => {
+        // Fallback icon stays visible
+      });
+  }, []);
+
+  const loadSplitPdf = useCallback(
+    async (path: string) => {
+      setSplitFile(path);
+      setSplitPageCount(null);
+      setResult(null);
+      try {
+        const pages = await inspectPdf(path);
+        if (!mountedRef.current) return;
+        setSplitPageCount(pages);
+        setSplitRanges(pages > 1 ? `1-${Math.min(2, pages)}` : "1");
+      } catch (err) {
+        onNotify("error", t("pdfTools.toastReadError"), formatError(err));
+      }
+    },
+    [formatError, onNotify, t],
+  );
+
+  const handleDropPaths = useCallback(
+    (paths: string[]) => {
+      if (paths.length === 0) return;
+      if (mode === "merge") {
+        const pdfs = paths.filter((p) => p.toLowerCase().endsWith(".pdf"));
+        const skipped = paths.length - pdfs.length;
+        if (pdfs.length > 0) {
+          setResult(null);
+          setMergeFiles((prev) => {
+            const seen = new Set(prev);
+            return [...prev, ...pdfs.filter((p) => !seen.has(p))];
+          });
+          onNotify("info", t("pdfTools.dropPdfAdded", { count: pdfs.length }));
+        }
+        if (skipped > 0) {
+          onNotify("warning", t("pdfTools.dropNonPdfWarning"));
+        }
+      } else if (mode === "split") {
+        const pdf = paths.find((p) => p.toLowerCase().endsWith(".pdf"));
+        if (pdf) {
+          void loadSplitPdf(pdf);
+        } else {
+          onNotify("warning", t("pdfTools.dropNonPdfWarning"));
+        }
+      } else {
+        const imgs = paths.filter((p) => hasExtension(p, SUPPORTED_IMAGE_EXTS));
+        const skipped = paths.length - imgs.length;
+        if (imgs.length > 0) {
+          setResult(null);
+          setImageFiles((prev) => {
+            const seen = new Set(prev);
+            return [...prev, ...imgs.filter((p) => !seen.has(p))];
+          });
+          for (const p of imgs) {
+            loadThumb(p);
+          }
+          onNotify("info", t("pdfTools.dropImagesAdded", { count: imgs.length }));
+        }
+        if (skipped > 0) {
+          onNotify("warning", t("pdfTools.dropNonImageWarning"));
+        }
+      }
+    },
+    [loadSplitPdf, loadThumb, mode, onNotify, t],
+  );
+
+  useEffect(() => {
+    if (!onRegisterDropHandler) return;
+    onRegisterDropHandler(handleDropPaths);
+    return () => onRegisterDropHandler(null);
+  }, [handleDropPaths, onRegisterDropHandler]);
 
   const moveItem = (
     list: string[],
@@ -115,17 +233,7 @@ export function PdfToolsPanel({
       filterName: t("dialogs.filterPdf"),
     });
     if (picked.length === 0) return;
-    const path = picked[0];
-    setSplitFile(path);
-    setSplitPageCount(null);
-    setResult(null);
-    try {
-      const pages = await inspectPdf(path);
-      setSplitPageCount(pages);
-      setSplitRanges(pages > 1 ? `1-${Math.min(2, pages)}` : "1");
-    } catch (err) {
-      onNotify("error", t("pdfTools.toastReadError"), formatError(err));
-    }
+    await loadSplitPdf(picked[0]);
   };
 
   const handleAddImages = async () => {
@@ -139,6 +247,9 @@ export function PdfToolsPanel({
       const seen = new Set(prev);
       return [...prev, ...picked.filter((p) => !seen.has(p))];
     });
+    for (const p of picked) {
+      loadThumb(p);
+    }
   };
 
   const runMerge = async () => {
@@ -515,11 +626,21 @@ export function PdfToolsPanel({
                   key={path}
                   className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className="font-mono text-[10px] font-semibold text-zinc-400">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <span className="w-4 shrink-0 font-mono text-[10px] font-semibold text-zinc-400">
                       {idx + 1}.
                     </span>
-                    <ImageIcon className="h-3.5 w-3.5 shrink-0 text-sky-500" />
+                    <div className="checkerboard flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded border border-zinc-200/90 dark:border-zinc-800">
+                      {imageThumbs[path] ? (
+                        <img
+                          src={imageThumbs[path]}
+                          alt={baseName(path)}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <ImageIcon className="h-3.5 w-3.5 text-sky-500/80" />
+                      )}
+                    </div>
                     <span title={path} className="truncate font-medium text-zinc-800 dark:text-zinc-200">
                       {baseName(path)}
                     </span>
