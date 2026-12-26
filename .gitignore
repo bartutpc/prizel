@@ -8,4 +8,10 @@ apps/desktop/tsconfig.tsbuildinfo
 packaging/arch/pkg/
 packaging/arch/src/
 packaging/arch/*.tar.gz
-*.pkg.tar.zst
+*.pkg.tar.*
+.env
+.env.*
+Thumbs.db
+.vscode/
+.idea/
+*.swp

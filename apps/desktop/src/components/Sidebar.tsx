@@ -83,7 +83,7 @@ export function Sidebar({
               Prizel
             </span>
             <span className="font-mono text-[10px] font-medium text-zinc-400 dark:text-zinc-500">
-              v1.0.1
+              v1.0.2
             </span>
           </div>
         </div>
@@ -190,7 +190,7 @@ export function Sidebar({
           <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Prizel
           </span>
-          <span className="font-mono text-[10px] text-zinc-400">v1.0.1</span>
+          <span className="font-mono text-[10px] text-zinc-400">v1.0.2</span>
         </div>
         <button
           type="button"

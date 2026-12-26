@@ -166,7 +166,7 @@ async fn pdf_merge(
     let policy = state.config.lock().expect("config lock").conflict_policy;
     let paths: Vec<PathBuf> = inputs.into_iter().map(PathBuf::from).collect();
     let dir = PathBuf::from(output_dir);
-    let stem = sanitize_pdf_stem(&output_name, "birlesik");
+    let stem = sanitize_pdf_stem(&output_name, "merged");
 
     tokio::task::spawn_blocking(move || {
         let started = Instant::now();
@@ -284,7 +284,7 @@ async fn images_to_single_pdf(
     let policy = state.config.lock().expect("config lock").conflict_policy;
     let paths: Vec<PathBuf> = inputs.into_iter().map(PathBuf::from).collect();
     let dir = PathBuf::from(output_dir);
-    let stem = sanitize_pdf_stem(&output_name, "gorseller");
+    let stem = sanitize_pdf_stem(&output_name, "gallery");
 
     tokio::task::spawn_blocking(move || {
         let started = Instant::now();

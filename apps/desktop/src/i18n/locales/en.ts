@@ -156,6 +156,19 @@ export const en: Translations = {
     "Unsupported images skipped (PNG, JPG, WebP, BMP, TIFF, ICO)",
   "pdfTools.dropPdfAdded": "Added {count} PDF(s) to merge list",
   "pdfTools.dropImagesAdded": "Added {count} image(s) to list",
+  "pdfTools.defaultMergeName": "merged",
+  "pdfTools.defaultImagesName": "gallery",
+  "pdfTools.mergeEmptyTitle": "Drop PDF files here or click to add",
+  "pdfTools.mergeEmptyHint":
+    "Add at least 2 PDFs — reorder them anytime with the up/down arrows.",
+  "pdfTools.splitEmptyTitle": "Drop a PDF file here or click to choose",
+  "pdfTools.splitEmptyHint":
+    "Extract specific page ranges or split every page into separate PDFs.",
+  "pdfTools.imagesEmptyTitle": "Drop images here or click to add",
+  "pdfTools.imagesEmptyHint":
+    "PNG, JPG, WebP, BMP, TIFF, or ICO — each image becomes one PDF page.",
+  "pdfTools.moveUp": "Move up",
+  "pdfTools.moveDown": "Move down",
 
   // History
   "history.title": "Conversion History",

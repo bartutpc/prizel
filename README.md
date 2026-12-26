@@ -17,6 +17,10 @@ Offline-first native desktop and CLI file converter built with **Rust**, **Tauri
 - **Conversion history & themes:** Persistent history (max 200 entries) with quick re-queue, size diff badges, image thumbnails, and Dark/Light/System themes.
 - **Mobile-ready core:** `prizel-core` compiles without external CLI dependencies via `--no-default-features`.
 
+### Built-in PDF Tools
+
+![Prizel PDF Tools interface](assets/screenshot-pdf-tools.png)
+
 ## Supported Formats & Engines
 
 | Category | Count | Formats | Engine(s) |
@@ -62,7 +66,7 @@ Checksums for every release are provided in `SHA256SUMS.txt`.
 
 ```bash
 ./packaging/arch/build-pkg.sh
-sudo pacman -U ./packaging/arch/prizel-1.0.1-1-*.pkg.tar.zst
+sudo pacman -U ./packaging/arch/prizel-1.0.2-1-*.pkg.tar.zst
 ```
 
 All external conversion tools (`libreoffice-fresh`, `pandoc-cli`, `poppler`, `ffmpeg`, `librsvg`, `libheif`, `libavif`, `unrar`) are listed as `optdepends` — Prizel runs with its built-in Rust engines even if none of them are installed.
@@ -121,7 +125,7 @@ Legacy settings and history from `~/.config/com.morpho.app/` are migrated once a
 
 ### Kurulum ve Kullanım
 - **Windows (`.exe`), Debian/Ubuntu (`.deb`) ve `.AppImage`:** [GitHub Releases](https://github.com/bartutpc/prizel/releases) sayfasından indirebilirsin (`SHA256SUMS.txt` dahil).
-- **Arch/CachyOS paket:** `./packaging/arch/build-pkg.sh && sudo pacman -U ./packaging/arch/prizel-1.0.1-1-*.pkg.tar.zst`
+- **Arch/CachyOS paket:** `./packaging/arch/build-pkg.sh && sudo pacman -U ./packaging/arch/prizel-1.0.2-1-*.pkg.tar.zst`
 - **Sudo'suz kullanıcı kurulumu:** `cargo build --release -p prizel-desktop -p prizel-cli && ./packaging/linux/install-user-desktop.sh`
 - **CLI örnekleri:** `prizel engines`, `prizel formats`, `prizel convert dosya.png --to webp`
 

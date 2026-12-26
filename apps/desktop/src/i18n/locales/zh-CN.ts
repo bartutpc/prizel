@@ -151,6 +151,16 @@ export const zhCN: Translations = {
     "已跳过不支持的图片（PNG、JPG、WebP、BMP、TIFF、ICO）",
   "pdfTools.dropPdfAdded": "已添加 {count} 个 PDF 到合并列表",
   "pdfTools.dropImagesAdded": "已添加 {count} 张图片到列表",
+  "pdfTools.defaultMergeName": "合并文档",
+  "pdfTools.defaultImagesName": "图片合集",
+  "pdfTools.mergeEmptyTitle": "将 PDF 文件拖放到此处，或点击添加",
+  "pdfTools.mergeEmptyHint": "至少添加 2 个 PDF，可随时使用上下箭头调整合并顺序。",
+  "pdfTools.splitEmptyTitle": "将要拆分的 PDF 拖放到此处，或点击选择",
+  "pdfTools.splitEmptyHint": "提取指定页码范围，或将每一页拆分为独立的 PDF。",
+  "pdfTools.imagesEmptyTitle": "将图片拖放到此处，或点击添加",
+  "pdfTools.imagesEmptyHint": "支持 PNG、JPG、WebP、BMP、TIFF、ICO，每张图片将生成一页 PDF。",
+  "pdfTools.moveUp": "上移",
+  "pdfTools.moveDown": "下移",
 
   // History
   "history.title": "转换历史",

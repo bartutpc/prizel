@@ -155,6 +155,19 @@ export const tr = {
     "Desteklenmeyen görseller atlandı (PNG, JPG, WebP, BMP, TIFF, ICO)",
   "pdfTools.dropPdfAdded": "{count} PDF birleştirme listesine eklendi",
   "pdfTools.dropImagesAdded": "{count} görsel listeye eklendi",
+  "pdfTools.defaultMergeName": "birlesik",
+  "pdfTools.defaultImagesName": "galeri",
+  "pdfTools.mergeEmptyTitle": "PDF dosyalarını buraya bırak veya seç",
+  "pdfTools.mergeEmptyHint":
+    "En az 2 PDF seç; yukarı/aşağı oklarla birleştirme sırasını ayarla.",
+  "pdfTools.splitEmptyTitle": "Bölünecek PDF dosyasını buraya bırak veya seç",
+  "pdfTools.splitEmptyHint":
+    "Belirli sayfa aralıklarını çıkar veya her sayfayı ayrı PDF olarak kaydet.",
+  "pdfTools.imagesEmptyTitle": "Görselleri buraya bırak veya seç",
+  "pdfTools.imagesEmptyHint":
+    "PNG, JPG, WebP, BMP, TIFF veya ICO — her görsel bir PDF sayfası olur.",
+  "pdfTools.moveUp": "Yukarı taşı",
+  "pdfTools.moveDown": "Aşağı taşı",
 
   // History
   "history.title": "Dönüştürme Geçmişi",

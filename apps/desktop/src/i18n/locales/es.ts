@@ -156,6 +156,19 @@ export const es: Translations = {
     "Imágenes no compatibles omitidas (PNG, JPG, WebP, BMP, TIFF, ICO)",
   "pdfTools.dropPdfAdded": "Se añadieron {count} PDF a la lista de unión",
   "pdfTools.dropImagesAdded": "Se añadieron {count} imágenes a la lista",
+  "pdfTools.defaultMergeName": "unido",
+  "pdfTools.defaultImagesName": "galeria",
+  "pdfTools.mergeEmptyTitle": "Suelta archivos PDF aquí o haz clic para añadir",
+  "pdfTools.mergeEmptyHint":
+    "Añade al menos 2 PDF y ordénalos cuando quieras con las flechas.",
+  "pdfTools.splitEmptyTitle": "Suelta un archivo PDF aquí o haz clic para elegir",
+  "pdfTools.splitEmptyHint":
+    "Extrae rangos de páginas o separa cada página en un PDF independiente.",
+  "pdfTools.imagesEmptyTitle": "Suelta imágenes aquí o haz clic para añadir",
+  "pdfTools.imagesEmptyHint":
+    "PNG, JPG, WebP, BMP, TIFF o ICO — cada imagen será una página del PDF.",
+  "pdfTools.moveUp": "Subir",
+  "pdfTools.moveDown": "Bajar",
 
   // History
   "history.title": "Historial de conversiones",

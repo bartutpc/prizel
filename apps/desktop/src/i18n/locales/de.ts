@@ -156,6 +156,21 @@ export const de: Translations = {
     "Nicht unterstützte Bilder übersprungen (PNG, JPG, WebP, BMP, TIFF, ICO)",
   "pdfTools.dropPdfAdded": "{count} PDF(s) zur Liste hinzugefügt",
   "pdfTools.dropImagesAdded": "{count} Bild(er) zur Liste hinzugefügt",
+  "pdfTools.defaultMergeName": "kombiniert",
+  "pdfTools.defaultImagesName": "galerie",
+  "pdfTools.mergeEmptyTitle":
+    "PDF-Dateien hier ablegen oder zum Hinzufügen klicken",
+  "pdfTools.mergeEmptyHint":
+    "Mindestens 2 PDFs wählen — Reihenfolge jederzeit mit den Pfeilen ändern.",
+  "pdfTools.splitEmptyTitle":
+    "PDF-Datei hier ablegen oder zum Auswählen klicken",
+  "pdfTools.splitEmptyHint":
+    "Seitenbereiche extrahieren oder jede Seite als einzelnes PDF speichern.",
+  "pdfTools.imagesEmptyTitle": "Bilder hier ablegen oder zum Hinzufügen klicken",
+  "pdfTools.imagesEmptyHint":
+    "PNG, JPG, WebP, BMP, TIFF oder ICO — jedes Bild wird eine PDF-Seite.",
+  "pdfTools.moveUp": "Nach oben",
+  "pdfTools.moveDown": "Nach unten",
 
   // History
   "history.title": "Konvertierungsverlauf",

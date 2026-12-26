@@ -1,19 +1,22 @@
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   CheckCircle2,
   FilePlus2,
   FileStack,
   FileText,
+  FileUp,
   Folder,
   FolderOpen,
   Image as ImageIcon,
   Loader2,
   Play,
+  RotateCcw,
   Scissors,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useI18n } from "../i18n";
 import {
   getImageThumbnail,
@@ -84,13 +87,15 @@ export function PdfToolsPanel({
   onRegisterDropHandler,
 }: PdfToolsPanelProps) {
   const { t, formatError, formatDuration, formatPercent } = useI18n();
+  const defaultMergeName = t("pdfTools.defaultMergeName");
+  const defaultImagesName = t("pdfTools.defaultImagesName");
   const [mode, setMode] = useState<PdfMode>("merge");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PdfToolResult | null>(null);
 
   // Merge state
   const [mergeFiles, setMergeFiles] = useState<string[]>([]);
-  const [mergeName, setMergeName] = useState("birlesik");
+  const [mergeName, setMergeName] = useState(defaultMergeName);
   const [mergeOutDir, setMergeOutDir] = useState<string | null>(defaultOutputDir);
 
   // Split state
@@ -103,10 +108,12 @@ export function PdfToolsPanel({
   // Images -> single PDF state
   const [imageFiles, setImageFiles] = useState<string[]>([]);
   const [imageThumbs, setImageThumbs] = useState<Record<string, string>>({});
-  const [imagesName, setImagesName] = useState("galeri");
+  const [imagesName, setImagesName] = useState(defaultImagesName);
   const [imagesOutDir, setImagesOutDir] = useState<string | null>(defaultOutputDir);
   const [imagesQuality, setImagesQuality] = useState(defaultJpegQuality);
 
+  const prevDefaultMergeRef = useRef(defaultMergeName);
+  const prevDefaultImagesRef = useRef(defaultImagesName);
   const thumbRequestedRef = useRef<Set<string>>(new Set());
   const mountedRef = useRef(true);
 
@@ -116,6 +123,22 @@ export function PdfToolsPanel({
       mountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (prevDefaultMergeRef.current !== defaultMergeName) {
+      const previous = prevDefaultMergeRef.current;
+      prevDefaultMergeRef.current = defaultMergeName;
+      setMergeName((curr) => (curr === previous ? defaultMergeName : curr));
+    }
+  }, [defaultMergeName]);
+
+  useEffect(() => {
+    if (prevDefaultImagesRef.current !== defaultImagesName) {
+      const previous = prevDefaultImagesRef.current;
+      prevDefaultImagesRef.current = defaultImagesName;
+      setImagesName((curr) => (curr === previous ? defaultImagesName : curr));
+    }
+  }, [defaultImagesName]);
 
   const loadThumb = useCallback((path: string) => {
     if (thumbRequestedRef.current.has(path)) return;
@@ -258,7 +281,11 @@ export function PdfToolsPanel({
     setBusy(true);
     setResult(null);
     try {
-      const res = await pdfMerge(mergeFiles, outDir, mergeName);
+      const res = await pdfMerge(
+        mergeFiles,
+        outDir,
+        mergeName.trim() || defaultMergeName,
+      );
       setResult(res);
       onNotify("success", t("pdfTools.toastMerged", { count: res.page_count }));
     } catch (err) {
@@ -300,7 +327,7 @@ export function PdfToolsPanel({
       const res = await imagesToSinglePdf(
         imageFiles,
         outDir,
-        imagesName,
+        imagesName.trim() || defaultImagesName,
         imagesQuality,
       );
       setResult(res);
@@ -315,8 +342,18 @@ export function PdfToolsPanel({
     }
   };
 
+  const handleDropzoneKeyDown = (
+    event: KeyboardEvent<HTMLDivElement>,
+    action: () => void,
+  ) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      action();
+    }
+  };
+
   return (
-    <div className="space-y-4 pb-6">
+    <div className="flex flex-1 flex-col gap-4 pb-6">
       <div>
         <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
           {t("pdfTools.title")}
@@ -334,6 +371,9 @@ export function PdfToolsPanel({
           { id: "images" as PdfMode, label: t("pdfTools.modeImages"), icon: ImageIcon },
         ].map(({ id, label, icon: Icon }) => {
           const active = mode === id;
+          const arrowParts = label.includes("→")
+            ? label.split("→").map((part) => part.trim())
+            : null;
           return (
             <button
               key={id}
@@ -349,7 +389,15 @@ export function PdfToolsPanel({
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{label}</span>
+              {arrowParts && arrowParts.length === 2 ? (
+                <span className="inline-flex items-center gap-1 truncate">
+                  <span>{arrowParts[0]}</span>
+                  <ArrowRight className="h-3 w-3 shrink-0 opacity-80" />
+                  <span>{arrowParts[1]}</span>
+                </span>
+              ) : (
+                <span className="truncate">{label}</span>
+              )}
             </button>
           );
         })}
@@ -357,7 +405,11 @@ export function PdfToolsPanel({
 
       {/* MERGE PANEL */}
       {mode === "merge" && (
-        <section className="space-y-4 rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
+        <section
+          className={`flex flex-col gap-4 rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114] ${
+            mergeFiles.length === 0 ? "flex-1" : ""
+          }`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
@@ -377,7 +429,25 @@ export function PdfToolsPanel({
             </button>
           </div>
 
-          {mergeFiles.length > 0 && (
+          {mergeFiles.length === 0 ? (
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => void handleAddMerge()}
+              onKeyDown={(e) => handleDropzoneKeyDown(e, () => void handleAddMerge())}
+              className="flex min-h-[200px] flex-1 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-zinc-50/50 px-4 py-8 text-center transition hover:border-indigo-400/70 hover:bg-indigo-50/20 dark:border-zinc-800 dark:bg-zinc-950/40 dark:hover:border-indigo-500/40 dark:hover:bg-indigo-500/[0.04]"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+                <FileUp className="h-5 w-5" />
+              </div>
+              <p className="mt-3 text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                {t("pdfTools.mergeEmptyTitle")}
+              </p>
+              <p className="mt-1 max-w-sm text-[11px] text-zinc-500 dark:text-zinc-400">
+                {t("pdfTools.mergeEmptyHint")}
+              </p>
+            </div>
+          ) : (
             <ul className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
               {mergeFiles.map((path, idx) => (
                 <li
@@ -397,6 +467,8 @@ export function PdfToolsPanel({
                     <button
                       type="button"
                       disabled={idx === 0}
+                      title={t("pdfTools.moveUp")}
+                      aria-label={t("pdfTools.moveUp")}
                       onClick={() => moveItem(mergeFiles, setMergeFiles, idx, -1)}
                       className="rounded p-1 text-zinc-500 hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
                     >
@@ -405,6 +477,8 @@ export function PdfToolsPanel({
                     <button
                       type="button"
                       disabled={idx === mergeFiles.length - 1}
+                      title={t("pdfTools.moveDown")}
+                      aria-label={t("pdfTools.moveDown")}
                       onClick={() => moveItem(mergeFiles, setMergeFiles, idx, 1)}
                       className="rounded p-1 text-zinc-500 hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
                     >
@@ -412,6 +486,8 @@ export function PdfToolsPanel({
                     </button>
                     <button
                       type="button"
+                      title={t("fileList.removeTitle")}
+                      aria-label={t("fileList.removeTitle")}
                       onClick={() =>
                         setMergeFiles((prev) => prev.filter((_, i) => i !== idx))
                       }
@@ -434,7 +510,7 @@ export function PdfToolsPanel({
                 type="text"
                 value={mergeName}
                 onChange={(e) => setMergeName(e.target.value)}
-                placeholder="birlesik"
+                placeholder={defaultMergeName}
                 className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
               />
             </div>
@@ -458,6 +534,17 @@ export function PdfToolsPanel({
                   <Folder className="h-3.5 w-3.5" />
                   <span>{t("common.choose")}</span>
                 </button>
+                {mergeOutDir && (
+                  <button
+                    type="button"
+                    onClick={() => setMergeOutDir(null)}
+                    title={t("common.returnToSourceDir")}
+                    aria-label={t("common.returnToSourceDir")}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -482,7 +569,11 @@ export function PdfToolsPanel({
 
       {/* SPLIT PANEL */}
       {mode === "split" && (
-        <section className="space-y-4 rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
+        <section
+          className={`flex flex-col gap-4 rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114] ${
+            !splitFile ? "flex-1" : ""
+          }`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
@@ -493,11 +584,6 @@ export function PdfToolsPanel({
               </p>
             </div>
             <div className="flex items-center gap-2">
-              {splitPageCount !== null && (
-                <span className="rounded-full border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
-                  {t("common.pageCount", { count: splitPageCount })}
-                </span>
-              )}
               <button
                 type="button"
                 onClick={() => void handlePickSplitPdf()}
@@ -508,6 +594,58 @@ export function PdfToolsPanel({
               </button>
             </div>
           </div>
+
+          {!splitFile ? (
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => void handlePickSplitPdf()}
+              onKeyDown={(e) => handleDropzoneKeyDown(e, () => void handlePickSplitPdf())}
+              className="flex min-h-[200px] flex-1 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-zinc-50/50 px-4 py-8 text-center transition hover:border-indigo-400/70 hover:bg-indigo-50/20 dark:border-zinc-800 dark:bg-zinc-950/40 dark:hover:border-indigo-500/40 dark:hover:bg-indigo-500/[0.04]"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+                <FileUp className="h-5 w-5" />
+              </div>
+              <p className="mt-3 text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                {t("pdfTools.splitEmptyTitle")}
+              </p>
+              <p className="mt-1 max-w-sm text-[11px] text-zinc-500 dark:text-zinc-400">
+                {t("pdfTools.splitEmptyHint")}
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-950/60">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <FileText className="h-3.5 w-3.5 shrink-0 text-rose-500" />
+                <span
+                  title={splitFile}
+                  className="truncate font-medium text-zinc-800 dark:text-zinc-200"
+                >
+                  {baseName(splitFile)}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {splitPageCount !== null && (
+                  <span className="rounded-full border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+                    {t("common.pageCount", { count: splitPageCount })}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  title={t("fileList.removeTitle")}
+                  aria-label={t("fileList.removeTitle")}
+                  onClick={() => {
+                    setSplitFile(null);
+                    setSplitPageCount(null);
+                    setResult(null);
+                  }}
+                  className="rounded p-1 text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="grid gap-2 sm:grid-cols-2">
             {[
@@ -572,6 +710,17 @@ export function PdfToolsPanel({
                 <Folder className="h-3.5 w-3.5" />
                 <span>{t("common.choose")}</span>
               </button>
+              {splitOutDir && (
+                <button
+                  type="button"
+                  onClick={() => setSplitOutDir(null)}
+                  title={t("common.returnToSourceDir")}
+                  aria-label={t("common.returnToSourceDir")}
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -599,7 +748,11 @@ export function PdfToolsPanel({
 
       {/* IMAGES -> SINGLE PDF PANEL */}
       {mode === "images" && (
-        <section className="space-y-4 rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
+        <section
+          className={`flex flex-col gap-4 rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114] ${
+            imageFiles.length === 0 ? "flex-1" : ""
+          }`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
@@ -619,7 +772,25 @@ export function PdfToolsPanel({
             </button>
           </div>
 
-          {imageFiles.length > 0 && (
+          {imageFiles.length === 0 ? (
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => void handleAddImages()}
+              onKeyDown={(e) => handleDropzoneKeyDown(e, () => void handleAddImages())}
+              className="flex min-h-[200px] flex-1 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-zinc-50/50 px-4 py-8 text-center transition hover:border-indigo-400/70 hover:bg-indigo-50/20 dark:border-zinc-800 dark:bg-zinc-950/40 dark:hover:border-indigo-500/40 dark:hover:bg-indigo-500/[0.04]"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+                <ImageIcon className="h-5 w-5" />
+              </div>
+              <p className="mt-3 text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                {t("pdfTools.imagesEmptyTitle")}
+              </p>
+              <p className="mt-1 max-w-sm text-[11px] text-zinc-500 dark:text-zinc-400">
+                {t("pdfTools.imagesEmptyHint")}
+              </p>
+            </div>
+          ) : (
             <ul className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
               {imageFiles.map((path, idx) => (
                 <li
@@ -649,6 +820,8 @@ export function PdfToolsPanel({
                     <button
                       type="button"
                       disabled={idx === 0}
+                      title={t("pdfTools.moveUp")}
+                      aria-label={t("pdfTools.moveUp")}
                       onClick={() => moveItem(imageFiles, setImageFiles, idx, -1)}
                       className="rounded p-1 text-zinc-500 hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
                     >
@@ -657,6 +830,8 @@ export function PdfToolsPanel({
                     <button
                       type="button"
                       disabled={idx === imageFiles.length - 1}
+                      title={t("pdfTools.moveDown")}
+                      aria-label={t("pdfTools.moveDown")}
                       onClick={() => moveItem(imageFiles, setImageFiles, idx, 1)}
                       className="rounded p-1 text-zinc-500 hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
                     >
@@ -664,6 +839,8 @@ export function PdfToolsPanel({
                     </button>
                     <button
                       type="button"
+                      title={t("fileList.removeTitle")}
+                      aria-label={t("fileList.removeTitle")}
                       onClick={() =>
                         setImageFiles((prev) => prev.filter((_, i) => i !== idx))
                       }
@@ -686,7 +863,7 @@ export function PdfToolsPanel({
                 type="text"
                 value={imagesName}
                 onChange={(e) => setImagesName(e.target.value)}
-                placeholder="galeri"
+                placeholder={defaultImagesName}
                 className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
               />
             </div>
@@ -710,6 +887,17 @@ export function PdfToolsPanel({
                   <Folder className="h-3.5 w-3.5" />
                   <span>{t("common.choose")}</span>
                 </button>
+                {imagesOutDir && (
+                  <button
+                    type="button"
+                    onClick={() => setImagesOutDir(null)}
+                    title={t("common.returnToSourceDir")}
+                    aria-label={t("common.returnToSourceDir")}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           </div>
