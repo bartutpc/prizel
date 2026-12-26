@@ -5,3 +5,7 @@ apps/desktop/src-tauri/gen/
 apps/desktop/tsconfig.tsbuildinfo
 .DS_Store
 *.log
+packaging/arch/pkg/
+packaging/arch/src/
+packaging/arch/*.tar.gz
+*.pkg.tar.zst

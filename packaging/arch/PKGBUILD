@@ -1,0 +1,62 @@
+# Maintainer: Prizel Contributors
+pkgname=prizel
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Offline-first native desktop and CLI file converter (56 formats)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/bartutpc/prizel'
+license=('MIT')
+depends=(
+  'webkit2gtk-4.1'
+  'gtk3'
+  'cairo'
+  'gdk-pixbuf2'
+  'glib2'
+  'hicolor-icon-theme'
+)
+makedepends=(
+  'cargo'
+  'nodejs'
+  'npm'
+)
+optdepends=(
+  'libreoffice-fresh: Office document, spreadsheet, and presentation conversions (DOCX/DOC/ODT/RTF/XLSX/ODS/XLS/PPTX/ODP/PPT)'
+  'pandoc-cli: EPUB e-book conversions'
+  'poppler: PDF text extraction (pdftotext) and PDF page rendering (pdftoppm)'
+  'ffmpeg: Video, audio, GIF, and ASS subtitle conversions'
+  'librsvg: SVG rasterization (rsvg-convert)'
+  'libheif: HEIC/HEIF image decoding (heif-convert)'
+  'libavif: AVIF image encoding and decoding (avifenc/avifdec)'
+  'unrar: RAR archive extraction'
+)
+source=("${pkgname}-${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+
+  cd apps/desktop
+  npm ci
+  npm run build
+  cd "${srcdir}/${pkgname}-${pkgver}"
+
+  cargo build --release --locked -p prizel-desktop -p prizel-cli
+}
+
+package() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+
+  install -Dm755 "target/release/prizel-desktop" "${pkgdir}/usr/bin/prizel-desktop"
+  install -Dm755 "target/release/prizel" "${pkgdir}/usr/bin/prizel"
+
+  install -Dm644 "packaging/linux/prizel.desktop" "${pkgdir}/usr/share/applications/prizel.desktop"
+  install -Dm755 "packaging/linux/prizel-convert.desktop" "${pkgdir}/usr/share/kio/servicemenus/prizel-convert.desktop"
+
+  install -Dm644 "assets/prizel.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/prizel.svg"
+  install -Dm644 "apps/desktop/src-tauri/icons/32x32.png" "${pkgdir}/usr/share/icons/hicolor/32x32/apps/prizel.png"
+  install -Dm644 "apps/desktop/src-tauri/icons/128x128.png" "${pkgdir}/usr/share/icons/hicolor/128x128/apps/prizel.png"
+  install -Dm644 "apps/desktop/src-tauri/icons/128x128@2x.png" "${pkgdir}/usr/share/icons/hicolor/256x256/apps/prizel.png"
+  install -Dm644 "apps/desktop/src-tauri/icons/icon.png" "${pkgdir}/usr/share/icons/hicolor/512x512/apps/prizel.png"
+
+  install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

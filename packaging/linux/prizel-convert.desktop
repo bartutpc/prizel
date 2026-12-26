@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Service
+MimeType=all/allfiles;
+Actions=convertWithPrizel;
+
+[Desktop Action convertWithPrizel]
+Name=Convert with Prizel
+Name[tr]=Prizel ile Dönüştür
+Name[de]=Mit Prizel konvertieren
+Name[es]=Convertir con Prizel
+Name[zh_CN]=使用 Prizel 转换
+Icon=prizel
+Exec=prizel-desktop %F

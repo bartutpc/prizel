@@ -549,6 +549,16 @@ export async function onQueueFinished(handler: () => void): Promise<UnlistenFn> 
   return listen("queue:finished", () => handler());
 }
 
+export async function takeInitialFiles(): Promise<string[]> {
+  return invoke<string[]>("take_initial_files");
+}
+
+export async function onExternalFilesOpened(
+  handler: (paths: string[]) => void,
+): Promise<UnlistenFn> {
+  return listen<string[]>("app:open-files", (event) => handler(event.payload));
+}
+
 export async function onNativeFileDrop(handlers: {
   onDragChange: (dragging: boolean) => void;
   onDrop: (paths: string[]) => void;

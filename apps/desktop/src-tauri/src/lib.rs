@@ -5,7 +5,7 @@ use prizel_core::error::ErrorPayload;
 use prizel_core::format::{clean_file_stem, detect_from_path, Format};
 use prizel_core::history::{HistoryEntry, HistoryStore};
 use prizel_core::image_conv::write_images_as_pdf;
-use prizel_core::paths::{cleanup_stale_temp_dirs, resolve_output_path};
+use prizel_core::paths::{cleanup_stale_temp_dirs, extract_file_args, resolve_output_path};
 use prizel_core::pdf_tools::{
     merge_pdfs_sync, parse_page_ranges, pdf_page_count, split_pdf_all_pages_sync,
     split_pdf_extract_range_sync,
@@ -15,6 +15,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -26,6 +27,8 @@ struct AppState {
     config: Mutex<AppConfig>,
     history_store: Arc<Mutex<HistoryStore>>,
     active_queue: Arc<Mutex<Option<QueueController>>>,
+    pending_files: Mutex<Vec<String>>,
+    frontend_ready: AtomicBool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -440,11 +443,41 @@ fn reveal_file(app: AppHandle, path: String) -> Result<(), ErrorPayload> {
         })
 }
 
+#[tauri::command]
+fn take_initial_files(state: State<'_, AppState>) -> Vec<String> {
+    state.frontend_ready.store(true, Ordering::SeqCst);
+    let mut pending = state.pending_files.lock().expect("pending_files lock");
+    std::mem::take(&mut *pending)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     cleanup_stale_temp_dirs();
 
-    tauri::Builder::default()
+    let initial_cwd = std::env::current_dir().ok();
+    let initial_files = extract_file_args(std::env::args(), initial_cwd.as_deref());
+
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+        let paths = extract_file_args(argv, Some(std::path::Path::new(&cwd)));
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        if !paths.is_empty() {
+            if let Some(state) = app.try_state::<AppState>() {
+                if state.frontend_ready.load(Ordering::SeqCst) {
+                    let _ = app.emit("app:open-files", &paths);
+                } else if let Ok(mut pending) = state.pending_files.lock() {
+                    pending.extend(paths);
+                }
+            }
+        }
+    }));
+
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -469,8 +502,9 @@ pub fn run() {
             cancel_job,
             cancel_all,
             reveal_file,
+            take_initial_files,
         ])
-        .setup(|app| {
+        .setup(move |app| {
             let config_dir = app
                 .path()
                 .app_config_dir()
@@ -489,6 +523,8 @@ pub fn run() {
                 config: Mutex::new(config),
                 history_store,
                 active_queue: Arc::new(Mutex::new(None)),
+                pending_files: Mutex::new(initial_files),
+                frontend_ready: AtomicBool::new(false),
             });
 
             let _ = app.get_webview_window("main");

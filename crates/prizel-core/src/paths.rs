@@ -183,3 +183,81 @@ pub fn move_file_cross_fs(src: &Path, dst: &Path) -> io::Result<()> {
         }
     }
 }
+
+fn percent_decode_utf8(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Extracts existing, deduplicated regular file paths from CLI arguments.
+/// Supports `file://` URIs (with UTF-8 percent-decoding), relative paths resolved
+/// against `cwd`, and `--` to allow filenames starting with `-`.
+pub fn extract_file_args<I, S>(args: I, cwd: Option<&Path>) -> Vec<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut after_double_dash = false;
+    let mut result = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for raw in args.into_iter().skip(1) {
+        let arg = raw.as_ref();
+        if !after_double_dash {
+            if arg == "--" {
+                after_double_dash = true;
+                continue;
+            }
+            if arg.is_empty() || arg.starts_with('-') {
+                continue;
+            }
+        } else if arg.is_empty() {
+            continue;
+        }
+
+        let decoded = if let Some(rest) = arg.strip_prefix("file://localhost") {
+            percent_decode_utf8(rest)
+        } else if let Some(rest) = arg.strip_prefix("file://") {
+            percent_decode_utf8(rest)
+        } else {
+            arg.to_string()
+        };
+
+        let candidate = PathBuf::from(&decoded);
+        let resolved = if candidate.is_relative() {
+            match cwd {
+                Some(base) => base.join(&candidate),
+                None => candidate,
+            }
+        } else {
+            candidate
+        };
+
+        if !resolved.is_file() {
+            continue;
+        }
+
+        let final_path = fs::canonicalize(&resolved).unwrap_or(resolved);
+        let key = final_path.to_string_lossy().into_owned();
+        if seen.insert(key.clone()) {
+            result.push(key);
+        }
+    }
+
+    result
+}

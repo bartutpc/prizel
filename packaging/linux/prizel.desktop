@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Prizel
+GenericName=File Converter
+GenericName[tr]=Dosya Dönüştürücü
+GenericName[de]=Dateikonverter
+GenericName[es]=Conversor de archivos
+GenericName[zh_CN]=文件转换器
+Comment=Offline-first native file converter supporting 56 formats
+Comment[tr]=56 formatı destekleyen yerel ve çevrimdışı dosya dönüştürücü
+Comment[de]=Offline-fähiger nativer Dateikonverter für 56 Formate
+Comment[es]=Conversor de archivos nativo y sin conexión para 56 formatos
+Comment[zh_CN]=支持 56 种格式的本地离线文件转换器
+Exec=prizel-desktop %F
+Icon=prizel
+Terminal=false
+Categories=Utility;FileTools;
+StartupNotify=true
+StartupWMClass=prizel-desktop
+Keywords=convert;converter;pdf;image;video;audio;archive;subtitle;document;
+MimeType=application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/msword;application/vnd.oasis.opendocument.text;application/rtf;text/markdown;text/html;text/plain;application/epub+zip;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.spreadsheet;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.presentation;application/vnd.ms-powerpoint;image/png;image/jpeg;image/webp;image/bmp;image/tiff;image/vnd.microsoft.icon;image/svg+xml;image/heic;image/heif;image/avif;image/gif;video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/x-flv;video/x-ms-wmv;video/mp2t;audio/mpeg;audio/wav;audio/flac;audio/ogg;audio/mp4;audio/opus;audio/aac;audio/x-aiff;audio/x-ms-wma;application/json;application/x-yaml;application/toml;text/csv;text/tab-separated-values;application/xml;application/x-subrip;text/vtt;application/zip;application/gzip;application/x-tar;application/x-7z-compressed;application/vnd.rar;

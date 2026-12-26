@@ -2072,3 +2072,55 @@ fn test_format_all_roundtrip() {
         assert_eq!(parsed, fmt, "extension roundtrip mismatch for {fmt:?}");
     }
 }
+
+#[test]
+fn test_extract_file_args_handles_flags_relative_uri_and_spaces() {
+    use prizel_core::paths::extract_file_args;
+
+    let dir = TestDir::new();
+    let spaced_dir = dir.path().join("my folder");
+    fs::create_dir_all(&spaced_dir).unwrap();
+
+    let dash_file = dir.path().join("-dash.txt");
+    let rel_file = dir.path().join("rel.md");
+    let uri_file = spaced_dir.join("görsel testi.png");
+    fs::write(&dash_file, b"dash").unwrap();
+    fs::write(&rel_file, b"rel").unwrap();
+    fs::write(&uri_file, b"png").unwrap();
+
+    let encoded_uri = format!(
+        "file://{}/my%20folder/g%C3%B6rsel%20testi.png",
+        dir.path().display()
+    );
+    let args = vec![
+        "prizel-desktop".to_string(),
+        "--verbose".to_string(),
+        "-q".to_string(),
+        "rel.md".to_string(),
+        "missing.pdf".to_string(),
+        spaced_dir.to_string_lossy().into_owned(),
+        encoded_uri,
+        rel_file.to_string_lossy().into_owned(), // duplicate of rel.md
+        "--".to_string(),
+        "-dash.txt".to_string(),
+    ];
+
+    let extracted = extract_file_args(&args, Some(dir.path()));
+    assert_eq!(
+        extracted,
+        vec![
+            fs::canonicalize(&rel_file)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            fs::canonicalize(&uri_file)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            fs::canonicalize(&dash_file)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+        ]
+    );
+}

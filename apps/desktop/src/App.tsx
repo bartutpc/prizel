@@ -27,6 +27,7 @@ import {
   getHistory,
   getImageThumbnail,
   inspectFiles,
+  onExternalFilesOpened,
   onHistoryUpdated,
   onJobUpdated,
   onNativeFileDrop,
@@ -39,6 +40,7 @@ import {
   revealFile,
   saveConfig,
   startQueue,
+  takeInitialFiles,
   type AppConfig,
   type EngineInfo,
   type Format,
@@ -369,6 +371,21 @@ export default function App() {
 
     void getHistory().then((entries) => {
       if (active) setHistory(entries);
+    });
+
+    void onExternalFilesOpened((paths) => {
+      if (active && paths.length > 0) {
+        void addPathsRef.current(paths);
+      }
+    }).then((unlisten) => {
+      if (active) cleanups.push(unlisten);
+      else unlisten();
+    });
+
+    void takeInitialFiles().then((paths) => {
+      if (active && paths.length > 0) {
+        void addPathsRef.current(paths);
+      }
     });
 
     void onNativeFileDrop({
