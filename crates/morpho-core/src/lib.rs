@@ -1,12 +1,15 @@
+pub mod archive_conv;
 pub mod branding;
 pub mod config;
 pub mod converter;
+pub mod data_conv;
 pub mod engines;
 pub mod error;
 pub mod format;
 pub mod history;
 pub mod image_conv;
 pub mod paths;
+pub mod pdf_tools;
 #[cfg(feature = "external-tools")]
 pub mod process;
 pub mod queue;

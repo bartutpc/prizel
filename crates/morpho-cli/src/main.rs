@@ -1,5 +1,5 @@
 use clap::{Parser, Subcommand, ValueEnum};
-use morpho_core::config::ConflictPolicy;
+use morpho_core::config::{ConflictPolicy, VideoQuality};
 use morpho_core::converter::{
     convert_file, default_timeout, ConversionOptions, ConversionRequest,
 };
@@ -27,8 +27,25 @@ impl From<CliConflict> for ConflictPolicy {
     }
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum CliVideoQuality {
+    Fast,
+    Balanced,
+    High,
+}
+
+impl From<CliVideoQuality> for VideoQuality {
+    fn from(value: CliVideoQuality) -> Self {
+        match value {
+            CliVideoQuality::Fast => VideoQuality::Fast,
+            CliVideoQuality::Balanced => VideoQuality::Balanced,
+            CliVideoQuality::High => VideoQuality::High,
+        }
+    }
+}
+
 #[derive(Parser)]
-#[command(name = "morpho", version, about = "Morpho yerel dosya dönüştürücü (v0.2-beta)")]
+#[command(name = "morpho", version, about = "Morpho yerel dosya dönüştürücü (v0.4-beta)")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -38,12 +55,12 @@ struct Cli {
 enum Commands {
     /// Sistemdeki dönüştürme motorlarını listeler
     Engines,
-    /// Bir veya daha fazla dosyayı hedef formata sırayla dönüştürür
+    /// Bir veya daha fazla dosyayı hedef formata dönüştürür
     Convert {
         /// Dönüştürülecek girdi dosyaları
         #[arg(required = true)]
         files: Vec<PathBuf>,
-        /// Hedef format (pdf, docx, odt, rtf, md, html, txt, png, jpg, webp, bmp, tiff, ico)
+        /// Hedef format (pdf, docx, odt, rtf, md, html, txt, png, jpg, webp, bmp, tiff, ico, mp4, mkv, webm, mov, avi, gif, mp3, wav, flac, ogg, m4a, opus, json, yaml, toml, csv, zip, tar.gz)
         #[arg(short, long)]
         to: Format,
         /// Çıktı klasörü (boş bırakılırsa kaynakla aynı klasör kullanılır)
@@ -55,6 +72,12 @@ enum Commands {
         /// PDF→Görsel çözünürlüğü (DPI)
         #[arg(short, long, default_value_t = 150)]
         dpi: u16,
+        /// Kayıplı ses bit hızı (kbps)
+        #[arg(long, default_value_t = 192)]
+        audio_bitrate: u16,
+        /// Video kodlama kalitesi
+        #[arg(long, value_enum, default_value_t = CliVideoQuality::Balanced)]
+        video_quality: CliVideoQuality,
         /// Dosya çakışma kuralı
         #[arg(long, value_enum, default_value_t = CliConflict::Rename)]
         conflict: CliConflict,
@@ -82,12 +105,16 @@ async fn main() -> ExitCode {
             out,
             quality,
             dpi,
+            audio_bitrate,
+            video_quality,
             conflict,
         } => {
             let options = ConversionOptions {
                 jpeg_quality: quality,
                 pdf_render_dpi: dpi,
                 conflict_policy: conflict.into(),
+                audio_bitrate_kbps: audio_bitrate,
+                video_quality: video_quality.into(),
                 ..ConversionOptions::default()
             };
             let mut failed = false;

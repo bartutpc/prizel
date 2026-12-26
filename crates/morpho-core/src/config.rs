@@ -30,6 +30,15 @@ pub enum MultiPagePdfMode {
     Flat,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoQuality {
+    Fast,
+    #[default]
+    Balanced,
+    High,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -41,6 +50,8 @@ pub struct AppConfig {
     pub multi_page_pdf_mode: MultiPagePdfMode,
     pub timeout_secs: u64,
     pub max_concurrency: usize,
+    pub audio_bitrate_kbps: u16,
+    pub video_quality: VideoQuality,
 }
 
 impl Default for AppConfig {
@@ -54,6 +65,8 @@ impl Default for AppConfig {
             multi_page_pdf_mode: MultiPagePdfMode::Subfolder,
             timeout_secs: DEFAULT_TIMEOUT_SECS,
             max_concurrency: 4,
+            audio_bitrate_kbps: 192,
+            video_quality: VideoQuality::Balanced,
         }
     }
 }
@@ -62,8 +75,9 @@ impl AppConfig {
     pub fn sanitized(mut self) -> Self {
         self.jpeg_quality = self.jpeg_quality.clamp(1, 100);
         self.pdf_render_dpi = self.pdf_render_dpi.clamp(72, 600);
-        self.timeout_secs = self.timeout_secs.clamp(15, 600);
+        self.timeout_secs = self.timeout_secs.clamp(15, 3600);
         self.max_concurrency = self.max_concurrency.clamp(1, 8);
+        self.audio_bitrate_kbps = self.audio_bitrate_kbps.clamp(64, 320);
         self.default_output_dir = self
             .default_output_dir
             .filter(|p| !p.as_os_str().is_empty());

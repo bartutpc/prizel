@@ -1,14 +1,21 @@
 use morpho_core::config::{AppConfig, ConfigStore};
 use morpho_core::converter::{inspect_file, ConversionOptions, InspectedFile};
 use morpho_core::engines::{EngineInfo, EngineRegistry};
-use morpho_core::format::{detect_from_path, Format};
+use morpho_core::format::{clean_file_stem, detect_from_path, Format};
 use morpho_core::history::{HistoryEntry, HistoryStore};
-use morpho_core::paths::cleanup_stale_temp_dirs;
+use morpho_core::image_conv::write_images_as_pdf;
+use morpho_core::paths::{cleanup_stale_temp_dirs, resolve_output_path};
+use morpho_core::pdf_tools::{
+    merge_pdfs_sync, parse_page_ranges, pdf_page_count, split_pdf_all_pages_sync,
+    split_pdf_extract_range_sync,
+};
 use morpho_core::queue::{run_parallel_queue, JobItem, JobStatus, JobUpdate, QueueController};
+use serde::Serialize;
 use std::collections::HashMap;
+use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -18,6 +25,16 @@ struct AppState {
     config: Mutex<AppConfig>,
     history_store: Arc<Mutex<HistoryStore>>,
     active_queue: Arc<Mutex<Option<QueueController>>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct PdfToolResult {
+    output_path: PathBuf,
+    output_files: Vec<PathBuf>,
+    output_count: usize,
+    page_count: usize,
+    duration_ms: u64,
+    output_size_bytes: u64,
 }
 
 #[tauri::command]
@@ -100,6 +117,174 @@ async fn get_image_thumbnail(path: String) -> Result<String, String> {
     .await
     .map_err(|err| err.to_string())?
     .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+async fn inspect_pdf(path: String) -> Result<usize, String> {
+    tokio::task::spawn_blocking(move || pdf_page_count(std::path::Path::new(&path)))
+        .await
+        .map_err(|err| err.to_string())?
+        .map_err(|err| err.to_string())
+}
+
+fn sanitize_pdf_stem(name: &str, fallback: &str) -> String {
+    let trimmed = name.trim();
+    let without_ext = if trimmed.to_ascii_lowercase().ends_with(".pdf") && trimmed.len() > 4 {
+        &trimmed[..trimmed.len() - 4]
+    } else {
+        trimmed
+    };
+    let cleaned: String = without_ext
+        .chars()
+        .filter(|c| !matches!(c, '/' | '\\' | '\0'))
+        .collect();
+    if cleaned.trim().is_empty() {
+        fallback.to_string()
+    } else {
+        cleaned.trim().to_string()
+    }
+}
+
+#[tauri::command]
+async fn pdf_merge(
+    inputs: Vec<String>,
+    output_dir: String,
+    output_name: String,
+    state: State<'_, AppState>,
+) -> Result<PdfToolResult, String> {
+    let policy = state.config.lock().expect("config lock").conflict_policy;
+    let paths: Vec<PathBuf> = inputs.into_iter().map(PathBuf::from).collect();
+    let dir = PathBuf::from(output_dir);
+    let stem = sanitize_pdf_stem(&output_name, "birlesik");
+
+    tokio::task::spawn_blocking(move || {
+        let started = Instant::now();
+        let out_path = resolve_output_path(&dir, &stem, "pdf", policy).map_err(|e| e.to_string())?;
+        let page_count = merge_pdfs_sync(&paths, &out_path).map_err(|e| e.to_string())?;
+        let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+        Ok(PdfToolResult {
+            output_path: out_path.clone(),
+            output_files: vec![out_path],
+            output_count: 1,
+            page_count,
+            duration_ms: started.elapsed().as_millis() as u64,
+            output_size_bytes: size,
+        })
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+async fn pdf_split_range(
+    input: String,
+    ranges: String,
+    output_dir: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<PdfToolResult, String> {
+    let policy = state.config.lock().expect("config lock").conflict_policy;
+    let input_path = PathBuf::from(input);
+    let custom_dir = output_dir
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+
+    tokio::task::spawn_blocking(move || {
+        let started = Instant::now();
+        let total = pdf_page_count(&input_path).map_err(|e| e.to_string())?;
+        let pages = parse_page_ranges(&ranges, total).map_err(|e| e.to_string())?;
+        let stem = format!("{}_secilen", clean_file_stem(&input_path));
+        let target_dir = custom_dir
+            .or_else(|| input_path.parent().map(std::path::Path::to_path_buf))
+            .unwrap_or_else(|| PathBuf::from("."));
+        let out_path =
+            resolve_output_path(&target_dir, &stem, "pdf", policy).map_err(|e| e.to_string())?;
+        let page_count =
+            split_pdf_extract_range_sync(&input_path, &pages, &out_path).map_err(|e| e.to_string())?;
+        let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+        Ok(PdfToolResult {
+            output_path: out_path.clone(),
+            output_files: vec![out_path],
+            output_count: 1,
+            page_count,
+            duration_ms: started.elapsed().as_millis() as u64,
+            output_size_bytes: size,
+        })
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+async fn pdf_split_all(
+    input: String,
+    output_dir: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<PdfToolResult, String> {
+    let policy = state.config.lock().expect("config lock").conflict_policy;
+    let input_path = PathBuf::from(input);
+    let custom_dir = output_dir
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+
+    tokio::task::spawn_blocking(move || {
+        let started = Instant::now();
+        let stem = clean_file_stem(&input_path);
+        let target_dir = custom_dir
+            .or_else(|| input_path.parent().map(std::path::Path::to_path_buf))
+            .unwrap_or_else(|| PathBuf::from("."));
+        let (subfolder, created) =
+            split_pdf_all_pages_sync(&input_path, &target_dir, &stem, policy)
+                .map_err(|e| e.to_string())?;
+        let total_size: u64 = created
+            .iter()
+            .filter_map(|p| fs::metadata(p).ok().map(|m| m.len()))
+            .sum();
+        let count = created.len();
+        Ok(PdfToolResult {
+            output_path: subfolder,
+            output_files: created,
+            output_count: count,
+            page_count: count,
+            duration_ms: started.elapsed().as_millis() as u64,
+            output_size_bytes: total_size,
+        })
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+async fn images_to_single_pdf(
+    inputs: Vec<String>,
+    output_dir: String,
+    output_name: String,
+    jpeg_quality: u8,
+    state: State<'_, AppState>,
+) -> Result<PdfToolResult, String> {
+    let policy = state.config.lock().expect("config lock").conflict_policy;
+    let paths: Vec<PathBuf> = inputs.into_iter().map(PathBuf::from).collect();
+    let dir = PathBuf::from(output_dir);
+    let stem = sanitize_pdf_stem(&output_name, "gorseller");
+
+    tokio::task::spawn_blocking(move || {
+        let started = Instant::now();
+        let out_path = resolve_output_path(&dir, &stem, "pdf", policy).map_err(|e| e.to_string())?;
+        let page_count = write_images_as_pdf(&paths, &out_path, jpeg_quality)
+            .map_err(|e| e.to_string())?;
+        let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+        Ok(PdfToolResult {
+            output_path: out_path.clone(),
+            output_files: vec![out_path],
+            output_count: 1,
+            page_count,
+            duration_ms: started.elapsed().as_millis() as u64,
+            output_size_bytes: size,
+        })
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
@@ -253,6 +438,11 @@ pub fn run() {
             clear_history,
             cleanup_temp,
             get_image_thumbnail,
+            inspect_pdf,
+            pdf_merge,
+            pdf_split_range,
+            pdf_split_all,
+            images_to_single_pdf,
             inspect_files,
             start_queue,
             cancel_job,

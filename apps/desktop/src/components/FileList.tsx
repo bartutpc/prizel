@@ -1,17 +1,29 @@
 import {
   AlertCircle,
   ArrowRight,
+  Braces,
   CheckCircle2,
+  FileArchive,
   FileCode,
   FileText,
+  Film,
   FolderOpen,
   Image as ImageIcon,
   Loader2,
+  Music,
   RotateCw,
   Square,
   X,
 } from "lucide-react";
-import type { Format, FormatCategory, JobStatus, TargetOption } from "../lib/tauri";
+import {
+  isEncodedVideoFormat,
+  isLossyAudioFormat,
+  type Format,
+  type FormatCategory,
+  type JobStatus,
+  type TargetOption,
+  type VideoQuality,
+} from "../lib/tauri";
 import { Select } from "./Select";
 
 export interface QueueRow {
@@ -26,6 +38,8 @@ export interface QueueRow {
   targetFormat: Format | null;
   jpegQualityOverride: number | null;
   dpiOverride: number | null;
+  audioBitrateOverride: number | null;
+  videoQualityOverride: VideoQuality | null;
   status: JobStatus | { state: "idle" };
 }
 
@@ -35,9 +49,13 @@ interface FileListProps {
   queueRunning: boolean;
   defaultQuality: number;
   defaultDpi: number;
+  defaultAudioBitrate: number;
+  defaultVideoQuality: VideoQuality;
   onTargetChange: (id: string, format: Format) => void;
   onQualityChange: (id: string, quality: number) => void;
   onDpiChange: (id: string, dpi: number) => void;
+  onAudioBitrateChange: (id: string, kbps: number) => void;
+  onVideoQualityChange: (id: string, quality: VideoQuality) => void;
   onRetryRow: (id: string) => void;
   onRemove: (id: string) => void;
   onCancelJob: (id: string) => void;
@@ -60,36 +78,64 @@ function baseName(fullPath: string): string {
   return parts[parts.length - 1] || fullPath;
 }
 
-function docIconStyle(format: Format): { bg: string; icon: typeof FileText } {
-  switch (format) {
-    case "pdf":
+function iconMetaFor(
+  category: FormatCategory,
+  format: Format,
+): { bg: string; icon: typeof FileText } {
+  switch (category) {
+    case "video":
       return {
-        bg: "bg-rose-500/10 text-rose-600 border-rose-500/20 dark:bg-rose-500/12 dark:text-rose-400",
-        icon: FileText,
+        bg: "bg-amber-500/10 text-amber-600 border-amber-500/20 dark:bg-amber-500/12 dark:text-amber-400",
+        icon: Film,
       };
-    case "docx":
-    case "odt":
-    case "rtf":
+    case "audio":
       return {
-        bg: "bg-blue-500/10 text-blue-600 border-blue-500/20 dark:bg-blue-500/12 dark:text-blue-400",
-        icon: FileText,
+        bg: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20 dark:bg-emerald-500/12 dark:text-emerald-400",
+        icon: Music,
       };
-    case "markdown":
-    case "html":
+    case "data":
       return {
-        bg: "bg-violet-500/10 text-violet-600 border-violet-500/20 dark:bg-violet-500/12 dark:text-violet-400",
-        icon: FileCode,
+        bg: "bg-cyan-500/10 text-cyan-600 border-cyan-500/20 dark:bg-cyan-500/12 dark:text-cyan-400",
+        icon: Braces,
       };
+    case "archive":
+      return {
+        bg: "bg-orange-500/10 text-orange-600 border-orange-500/20 dark:bg-orange-500/12 dark:text-orange-400",
+        icon: FileArchive,
+      };
+    case "document":
     default:
-      return {
-        bg: "bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800/80 dark:text-zinc-300 dark:border-zinc-700/70",
-        icon: FileText,
-      };
+      switch (format) {
+        case "pdf":
+          return {
+            bg: "bg-rose-500/10 text-rose-600 border-rose-500/20 dark:bg-rose-500/12 dark:text-rose-400",
+            icon: FileText,
+          };
+        case "docx":
+        case "odt":
+        case "rtf":
+          return {
+            bg: "bg-blue-500/10 text-blue-600 border-blue-500/20 dark:bg-blue-500/12 dark:text-blue-400",
+            icon: FileText,
+          };
+        case "markdown":
+        case "html":
+          return {
+            bg: "bg-violet-500/10 text-violet-600 border-violet-500/20 dark:bg-violet-500/12 dark:text-violet-400",
+            icon: FileCode,
+          };
+        default:
+          return {
+            bg: "bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800/80 dark:text-zinc-300 dark:border-zinc-700/70",
+            icon: FileText,
+          };
+      }
   }
 }
 
 const QUALITY_PRESETS = [70, 85, 95];
 const DPI_PRESETS = [100, 150, 200, 300];
+const BITRATE_PRESETS = [128, 192, 256, 320];
 
 export function FileList({
   rows,
@@ -97,9 +143,13 @@ export function FileList({
   queueRunning,
   defaultQuality,
   defaultDpi,
+  defaultAudioBitrate,
+  defaultVideoQuality,
   onTargetChange,
   onQualityChange,
   onDpiChange,
+  onAudioBitrateChange,
+  onVideoQualityChange,
   onRetryRow,
   onRemove,
   onCancelJob,
@@ -117,12 +167,15 @@ export function FileList({
         const isCompleted = row.status.state === "completed";
         const canEditTarget = !queueRunning && !isRunning;
         const selectedTarget = row.targets.find((t) => t.format === row.targetFormat);
+
         const showQuality =
           row.targetFormat === "jpg" ||
           (row.category === "image" && row.targetFormat === "pdf");
         const showDpi =
           row.sourceFormat === "pdf" &&
           (row.targetFormat === "png" || row.targetFormat === "jpg");
+        const showBitrate = isLossyAudioFormat(row.targetFormat);
+        const showVideoQuality = isEncodedVideoFormat(row.targetFormat);
 
         const currentQuality = row.jpegQualityOverride ?? defaultQuality;
         const qualityOptions = QUALITY_PRESETS.includes(currentQuality)
@@ -134,8 +187,17 @@ export function FileList({
           ? DPI_PRESETS
           : [...DPI_PRESETS, currentDpi].sort((a, b) => a - b);
 
-        const docMeta = docIconStyle(row.sourceFormat);
-        const DocIcon = docMeta.icon;
+        const currentBitrate = row.audioBitrateOverride ?? defaultAudioBitrate;
+        const bitrateOptions = BITRATE_PRESETS.includes(currentBitrate)
+          ? BITRATE_PRESETS
+          : [...BITRATE_PRESETS, currentBitrate].sort((a, b) => a - b);
+
+        const currentVideoQuality = row.videoQualityOverride ?? defaultVideoQuality;
+        const runProgress =
+          row.status.state === "running" ? row.status.progress : null;
+
+        const iconMeta = iconMetaFor(row.category, row.sourceFormat);
+        const RowIcon = iconMeta.icon;
         const thumbUrl = row.category === "image" ? thumbnails[row.path] : undefined;
 
         return (
@@ -160,9 +222,9 @@ export function FileList({
                   </div>
                 ) : (
                   <div
-                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border ${docMeta.bg}`}
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border ${iconMeta.bg}`}
                   >
-                    <DocIcon className="h-4.5 w-4.5" />
+                    <RowIcon className="h-4.5 w-4.5" />
                   </div>
                 )}
 
@@ -201,9 +263,13 @@ export function FileList({
                 )}
 
                 {isRunning && row.status.state === "running" && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    <span>{row.status.engine_name}…</span>
+                    <span>
+                      {runProgress !== null
+                        ? `${row.status.engine_name} %${runProgress}`
+                        : `${row.status.engine_name}…`}
+                    </span>
                   </span>
                 )}
 
@@ -281,6 +347,16 @@ export function FileList({
               </div>
             </div>
 
+            {/* Real per-job progress bar for FFmpeg media jobs */}
+            {isRunning && runProgress !== null && (
+              <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800/90">
+                <div
+                  style={{ width: `${Math.max(2, runProgress)}%` }}
+                  className="h-full rounded-full bg-indigo-500 transition-all duration-150"
+                />
+              </div>
+            )}
+
             {/* Bottom control layer */}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-zinc-100 pt-2.5 dark:border-zinc-800/70">
               <div className="flex flex-wrap items-center gap-2">
@@ -327,6 +403,33 @@ export function FileList({
                       value: q,
                       label: `%${q}`,
                     }))}
+                  />
+                )}
+
+                {showBitrate && (
+                  <Select<number>
+                    value={currentBitrate}
+                    disabled={!canEditTarget}
+                    title="Ses bit hızı"
+                    onChange={(kbps) => onAudioBitrateChange(row.id, kbps)}
+                    options={bitrateOptions.map((b) => ({
+                      value: b,
+                      label: `${b} kbps`,
+                    }))}
+                  />
+                )}
+
+                {showVideoQuality && (
+                  <Select<VideoQuality>
+                    value={currentVideoQuality}
+                    disabled={!canEditTarget}
+                    title="Video kodlama kalitesi"
+                    onChange={(q) => onVideoQualityChange(row.id, q)}
+                    options={[
+                      { value: "fast", label: "Hızlı" },
+                      { value: "balanced", label: "Dengeli" },
+                      { value: "high", label: "Yüksek" },
+                    ]}
                   />
                 )}
               </div>

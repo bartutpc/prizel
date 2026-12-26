@@ -5,9 +5,10 @@ import { DragOverlay } from "./components/DragOverlay";
 import { DropZone } from "./components/DropZone";
 import { FileList, type QueueRow } from "./components/FileList";
 import { HistoryPanel } from "./components/HistoryPanel";
+import { PdfToolsPanel } from "./components/PdfToolsPanel";
 import { QueueProgressBar } from "./components/QueueProgressBar";
-import { Sidebar, type AppTab } from "./components/Sidebar";
 import { SettingsPanel } from "./components/SettingsPanel";
+import { Sidebar, type AppTab } from "./components/Sidebar";
 import {
   ToastContainer,
   type ToastItem,
@@ -54,6 +55,8 @@ const DEFAULT_CONFIG: AppConfig = {
   multi_page_pdf_mode: "subfolder",
   timeout_secs: 120,
   max_concurrency: 4,
+  audio_bitrate_kbps: 192,
+  video_quality: "balanced",
 };
 
 const THEME_CYCLE: ThemeMode[] = ["dark", "light", "system"];
@@ -146,7 +149,7 @@ export default function App() {
         setThumbnails((prev) => ({ ...prev, [path]: dataUrl }));
       })
       .catch(() => {
-        // Fallback icon remains visible if thumbnail fails
+        // Fallback icon stays visible
       });
   }, []);
 
@@ -176,6 +179,8 @@ export default function App() {
           targetFormat: pickDefaultTarget(file.targets),
           jpegQualityOverride: null,
           dpiOverride: null,
+          audioBitrateOverride: null,
+          videoQualityOverride: null,
           status: { state: "idle" },
         });
       }
@@ -191,10 +196,8 @@ export default function App() {
       }
 
       if (nextRows.length > 0) {
-        let addedCount = 0;
         const existingPaths = new Set(rowsRef.current.map((r) => r.path));
         const unique = nextRows.filter((r) => !existingPaths.has(r.path));
-        addedCount = unique.length;
 
         if (unique.length > 0) {
           setActiveTab("convert");
@@ -209,9 +212,9 @@ export default function App() {
           }
           pushToast(
             "info",
-            addedCount === 1
+            unique.length === 1
               ? "1 dosya kuyruğa eklendi"
-              : `${addedCount} dosya kuyruğa eklendi`,
+              : `${unique.length} dosya kuyruğa eklendi`,
           );
         }
       }
@@ -232,20 +235,29 @@ export default function App() {
       );
       setQueueRunning(true);
 
-      const items: JobItemInput[] = targetRows.map((r) => ({
-        id: r.id,
-        input_path: r.path,
-        target_format: r.targetFormat!,
-        options:
-          r.jpegQualityOverride !== null || r.dpiOverride !== null
+      const items: JobItemInput[] = targetRows.map((r) => {
+        const hasOverride =
+          r.jpegQualityOverride !== null ||
+          r.dpiOverride !== null ||
+          r.audioBitrateOverride !== null ||
+          r.videoQualityOverride !== null;
+        return {
+          id: r.id,
+          input_path: r.path,
+          target_format: r.targetFormat!,
+          options: hasOverride
             ? {
                 jpeg_quality: r.jpegQualityOverride ?? config.jpeg_quality,
                 pdf_render_dpi: r.dpiOverride ?? config.pdf_render_dpi,
                 conflict_policy: config.conflict_policy,
                 multi_page_pdf_mode: config.multi_page_pdf_mode,
+                audio_bitrate_kbps:
+                  r.audioBitrateOverride ?? config.audio_bitrate_kbps,
+                video_quality: r.videoQualityOverride ?? config.video_quality,
               }
             : undefined,
-      }));
+        };
+      });
 
       try {
         await startQueue(items, outputDir);
@@ -426,8 +438,11 @@ export default function App() {
         setActiveTab("convert");
       } else if (event.key === "2") {
         event.preventDefault();
-        setActiveTab("history");
+        setActiveTab("pdf_tools");
       } else if (event.key === "3") {
+        event.preventDefault();
+        setActiveTab("history");
+      } else if (event.key === "4") {
         event.preventDefault();
         setActiveTab("settings");
       }
@@ -648,15 +663,13 @@ export default function App() {
           <div className="mx-auto w-full max-w-4xl">
             {activeTab === "convert" && (
               <>
-                <div className="mb-4 flex items-end justify-between gap-3">
-                  <div>
-                    <h1 className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-                      Dönüştür
-                    </h1>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                      Belgelerini ve görsellerini yerel olarak hızlıca dönüştür.
-                    </p>
-                  </div>
+                <div className="mb-4">
+                  <h1 className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                    Dönüştür
+                  </h1>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Belge, görsel, video, ses, veri ve arşiv dosyalarını yerel olarak dönüştür.
+                  </p>
                 </div>
 
                 <DropZone
@@ -684,6 +697,8 @@ export default function App() {
                   queueRunning={queueRunning}
                   defaultQuality={config.jpeg_quality}
                   defaultDpi={config.pdf_render_dpi}
+                  defaultAudioBitrate={config.audio_bitrate_kbps}
+                  defaultVideoQuality={config.video_quality}
                   onTargetChange={(id, format) =>
                     setRows((prev) =>
                       prev.map((row) =>
@@ -715,12 +730,47 @@ export default function App() {
                       ),
                     )
                   }
+                  onAudioBitrateChange={(id, kbps) =>
+                    setRows((prev) =>
+                      prev.map((row) =>
+                        row.id === id
+                          ? {
+                              ...row,
+                              audioBitrateOverride: kbps,
+                              status: { state: "idle" },
+                            }
+                          : row,
+                      ),
+                    )
+                  }
+                  onVideoQualityChange={(id, quality) =>
+                    setRows((prev) =>
+                      prev.map((row) =>
+                        row.id === id
+                          ? {
+                              ...row,
+                              videoQualityOverride: quality,
+                              status: { state: "idle" },
+                            }
+                          : row,
+                      ),
+                    )
+                  }
                   onRetryRow={handleRetryRow}
                   onRemove={handleRemoveRow}
                   onCancelJob={(id) => void cancelJob(id)}
                   onReveal={handleReveal}
                 />
               </>
+            )}
+
+            {activeTab === "pdf_tools" && (
+              <PdfToolsPanel
+                defaultOutputDir={outputDir}
+                defaultJpegQuality={config.jpeg_quality}
+                onReveal={handleReveal}
+                onNotify={pushToast}
+              />
             )}
 
             {activeTab === "history" && (

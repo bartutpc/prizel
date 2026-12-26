@@ -3,7 +3,13 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 
-export type FormatCategory = "document" | "image";
+export type FormatCategory =
+  | "document"
+  | "image"
+  | "video"
+  | "audio"
+  | "data"
+  | "archive";
 
 export type Format =
   | "pdf"
@@ -18,18 +24,39 @@ export type Format =
   | "webp"
   | "bmp"
   | "tiff"
-  | "ico";
+  | "ico"
+  | "mp4"
+  | "mkv"
+  | "webm"
+  | "mov"
+  | "avi"
+  | "gif"
+  | "mp3"
+  | "wav"
+  | "flac"
+  | "ogg"
+  | "m4a"
+  | "opus"
+  | "json"
+  | "yaml"
+  | "toml"
+  | "csv"
+  | "zip"
+  | "targz";
 
 export type EngineId =
   | "native_rust"
   | "libre_office"
   | "pandoc"
   | "pdf_to_text"
-  | "pdf_to_ppm";
+  | "pdf_to_ppm"
+  | "ffmpeg"
+  | "ffprobe";
 
 export type ThemeMode = "system" | "dark" | "light";
 export type ConflictPolicy = "rename" | "overwrite" | "skip";
 export type MultiPagePdfMode = "subfolder" | "flat";
+export type VideoQuality = "fast" | "balanced" | "high";
 
 export interface AppConfig {
   theme: ThemeMode;
@@ -40,6 +67,17 @@ export interface AppConfig {
   multi_page_pdf_mode: MultiPagePdfMode;
   timeout_secs: number;
   max_concurrency: number;
+  audio_bitrate_kbps: number;
+  video_quality: VideoQuality;
+}
+
+export interface ConversionOptions {
+  jpeg_quality: number;
+  pdf_render_dpi: number;
+  conflict_policy: ConflictPolicy;
+  multi_page_pdf_mode: MultiPagePdfMode;
+  audio_bitrate_kbps: number;
+  video_quality: VideoQuality;
 }
 
 export interface HistoryEntry {
@@ -60,11 +98,13 @@ export interface HistoryEntry {
   output_size_bytes: number;
 }
 
-export interface ConversionOptions {
-  jpeg_quality: number;
-  pdf_render_dpi: number;
-  conflict_policy: ConflictPolicy;
-  multi_page_pdf_mode: MultiPagePdfMode;
+export interface PdfToolResult {
+  output_path: string;
+  output_files: string[];
+  output_count: number;
+  page_count: number;
+  duration_ms: number;
+  output_size_bytes: number;
 }
 
 export interface EngineInfo {
@@ -104,7 +144,7 @@ export interface JobItemInput {
 
 export type JobStatus =
   | { state: "queued" }
-  | { state: "running"; engine: EngineId; engine_name: string }
+  | { state: "running"; engine: EngineId; engine_name: string; progress: number | null }
   | {
       state: "completed";
       output_path: string;
@@ -121,6 +161,25 @@ export type JobStatus =
 export interface JobUpdate {
   job_id: string;
   status: JobStatus;
+}
+
+export function isLossyAudioFormat(format: Format | null): boolean {
+  return (
+    format === "mp3" ||
+    format === "m4a" ||
+    format === "ogg" ||
+    format === "opus"
+  );
+}
+
+export function isEncodedVideoFormat(format: Format | null): boolean {
+  return (
+    format === "mp4" ||
+    format === "mkv" ||
+    format === "webm" ||
+    format === "mov" ||
+    format === "avi"
+  );
 }
 
 export async function getEngines(): Promise<EngineInfo[]> {
@@ -173,6 +232,47 @@ export async function getImageThumbnail(path: string): Promise<string> {
   return invoke<string>("get_image_thumbnail", { path });
 }
 
+export async function inspectPdf(path: string): Promise<number> {
+  return invoke<number>("inspect_pdf", { path });
+}
+
+export async function pdfMerge(
+  inputs: string[],
+  outputDir: string,
+  outputName: string,
+): Promise<PdfToolResult> {
+  return invoke<PdfToolResult>("pdf_merge", { inputs, outputDir, outputName });
+}
+
+export async function pdfSplitRange(
+  input: string,
+  ranges: string,
+  outputDir: string | null,
+): Promise<PdfToolResult> {
+  return invoke<PdfToolResult>("pdf_split_range", { input, ranges, outputDir });
+}
+
+export async function pdfSplitAll(
+  input: string,
+  outputDir: string | null,
+): Promise<PdfToolResult> {
+  return invoke<PdfToolResult>("pdf_split_all", { input, outputDir });
+}
+
+export async function imagesToSinglePdf(
+  inputs: string[],
+  outputDir: string,
+  outputName: string,
+  jpegQuality: number,
+): Promise<PdfToolResult> {
+  return invoke<PdfToolResult>("images_to_single_pdf", {
+    inputs,
+    outputDir,
+    outputName,
+    jpegQuality,
+  });
+}
+
 export async function inspectFiles(paths: string[]): Promise<InspectedFile[]> {
   return invoke<InspectedFile[]>("inspect_files", { paths });
 }
@@ -205,36 +305,46 @@ export async function pickFiles(): Promise<string[]> {
       {
         name: "Desteklenen Tüm Dosyalar",
         extensions: [
-          "pdf",
-          "docx",
-          "odt",
-          "rtf",
-          "md",
-          "markdown",
-          "html",
-          "htm",
-          "txt",
-          "png",
-          "jpg",
-          "jpeg",
-          "webp",
-          "bmp",
-          "tif",
-          "tiff",
-          "ico",
+          "pdf", "docx", "odt", "rtf", "md", "markdown", "html", "htm", "txt",
+          "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "ico",
+          "mp4", "mkv", "webm", "mov", "avi", "gif",
+          "mp3", "wav", "flac", "ogg", "m4a", "opus",
+          "json", "yaml", "yml", "toml", "csv",
+          "zip", "gz", "tgz",
         ],
       },
-      {
-        name: "Belgeler",
-        extensions: ["pdf", "docx", "odt", "rtf", "md", "markdown", "html", "htm", "txt"],
-      },
+      { name: "Belgeler", extensions: ["pdf", "docx", "odt", "rtf", "md", "markdown", "html", "htm", "txt"] },
+      { name: "Görseller", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "ico"] },
+      { name: "Video", extensions: ["mp4", "mkv", "webm", "mov", "avi", "gif"] },
+      { name: "Ses", extensions: ["mp3", "wav", "flac", "ogg", "m4a", "opus"] },
+      { name: "Veri & Arşiv", extensions: ["json", "yaml", "yml", "toml", "csv", "zip", "gz", "tgz"] },
+      { name: "Tüm Dosyalar", extensions: ["*"] },
+    ],
+  });
+  if (!selected) return [];
+  return Array.isArray(selected) ? selected : [selected];
+}
+
+export async function pickPdfFiles(multiple: boolean): Promise<string[]> {
+  const selected = await open({
+    multiple,
+    directory: false,
+    title: multiple ? "PDF dosyalarını seç" : "PDF dosyasını seç",
+    filters: [{ name: "PDF Belgeleri", extensions: ["pdf"] }],
+  });
+  if (!selected) return [];
+  return Array.isArray(selected) ? selected : [selected];
+}
+
+export async function pickImageFiles(): Promise<string[]> {
+  const selected = await open({
+    multiple: true,
+    directory: false,
+    title: "Görsel dosyalarını seç",
+    filters: [
       {
         name: "Görseller",
         extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "ico"],
-      },
-      {
-        name: "Tüm Dosyalar",
-        extensions: ["*"],
       },
     ],
   });

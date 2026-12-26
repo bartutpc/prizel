@@ -1,0 +1,315 @@
+use crate::config::ConflictPolicy;
+use crate::engines::EngineId;
+use crate::error::MorphoError;
+use crate::paths::resolve_output_dir_path;
+use lopdf::{dictionary, Document, Object, ObjectId};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const INHERITED_PAGE_KEYS: &[&[u8]] = &[b"Resources", b"MediaBox", b"CropBox", b"Rotate"];
+
+pub fn pdf_page_count(path: &Path) -> Result<usize, MorphoError> {
+    let doc = load_pdf(path)?;
+    Ok(doc.get_pages().len())
+}
+
+/// Parses page range expressions like `"1-3, 5, 7-9"` into validated 1-based page numbers.
+pub fn parse_page_ranges(spec: &str, total_pages: usize) -> Result<Vec<u32>, MorphoError> {
+    if total_pages == 0 {
+        return Err(MorphoError::InvalidInput("PDF dosyasında sayfa yok".to_string()));
+    }
+
+    let mut result = Vec::new();
+    for raw_part in spec.split(',') {
+        let part = raw_part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if let Some((start_s, end_s)) = part.split_once('-') {
+            let start = start_s.trim().parse::<u32>().map_err(|_| {
+                MorphoError::InvalidInput(format!("Geçersiz sayfa numarası: '{start_s}'"))
+            })?;
+            let end = end_s.trim().parse::<u32>().map_err(|_| {
+                MorphoError::InvalidInput(format!("Geçersiz sayfa numarası: '{end_s}'"))
+            })?;
+            if start == 0 || end == 0 || start > end || (end as usize) > total_pages {
+                return Err(MorphoError::InvalidInput(format!(
+                    "Geçersiz sayfa aralığı: '{part}' (toplam {total_pages} sayfa)"
+                )));
+            }
+            for page in start..=end {
+                result.push(page);
+            }
+        } else {
+            let page = part.parse::<u32>().map_err(|_| {
+                MorphoError::InvalidInput(format!("Geçersiz sayfa numarası: '{part}'"))
+            })?;
+            if page == 0 || (page as usize) > total_pages {
+                return Err(MorphoError::InvalidInput(format!(
+                    "Sayfa numarası sınır dışında: {page} (toplam {total_pages} sayfa)"
+                )));
+            }
+            result.push(page);
+        }
+    }
+
+    if result.is_empty() {
+        return Err(MorphoError::InvalidInput(
+            "En az bir sayfa numarası veya aralığı girmelisin (ör. 1-3, 5)".to_string(),
+        ));
+    }
+
+    Ok(result)
+}
+
+pub fn merge_pdfs_sync(inputs: &[PathBuf], output_path: &Path) -> Result<usize, MorphoError> {
+    if inputs.len() < 2 {
+        return Err(MorphoError::InvalidInput(
+            "PDF birleştirmek için en az 2 dosya seçilmelidir".to_string(),
+        ));
+    }
+
+    let mut pairs = Vec::with_capacity(inputs.len());
+    for path in inputs {
+        let doc = load_pdf(path)?;
+        let pages: Vec<u32> = doc.get_pages().keys().copied().collect();
+        if pages.is_empty() {
+            return Err(MorphoError::InvalidInput(format!(
+                "PDF boş: {}",
+                path.display()
+            )));
+        }
+        pairs.push((doc, pages));
+    }
+
+    build_combined_pdf(pairs, output_path)
+}
+
+pub fn split_pdf_extract_range_sync(
+    input: &Path,
+    pages_1based: &[u32],
+    output_path: &Path,
+) -> Result<usize, MorphoError> {
+    if pages_1based.is_empty() {
+        return Err(MorphoError::InvalidInput(
+            "Çıkarılacak sayfa listesi boş".to_string(),
+        ));
+    }
+    let doc = load_pdf(input)?;
+    let total = doc.get_pages().len();
+    for &p in pages_1based {
+        if p == 0 || (p as usize) > total {
+            return Err(MorphoError::InvalidInput(format!(
+                "Sayfa numarası sınır dışında: {p} (toplam {total} sayfa)"
+            )));
+        }
+    }
+    build_combined_pdf(vec![(doc, pages_1based.to_vec())], output_path)
+}
+
+pub fn split_pdf_all_pages_sync(
+    input: &Path,
+    out_dir: &Path,
+    stem: &str,
+    policy: ConflictPolicy,
+) -> Result<(PathBuf, Vec<PathBuf>), MorphoError> {
+    let source_doc = load_pdf(input)?;
+    let total = source_doc.get_pages().len();
+    if total == 0 {
+        return Err(MorphoError::InvalidInput(
+            "PDF dosyasında sayfa yok".to_string(),
+        ));
+    }
+
+    let subfolder = resolve_output_dir_path(out_dir, &format!("{stem}_sayfalar"), policy)?;
+    fs::create_dir_all(&subfolder).map_err(|source| MorphoError::Io {
+        path: subfolder.display().to_string(),
+        source,
+    })?;
+
+    let width = total.to_string().len().max(2);
+    let mut created = Vec::with_capacity(total);
+    for page_num in 1..=(total as u32) {
+        let out_file = subfolder.join(format!("sayfa_{page_num:0width$}.pdf"));
+        build_combined_pdf(vec![(source_doc.clone(), vec![page_num])], &out_file)?;
+        created.push(out_file);
+    }
+
+    Ok((subfolder, created))
+}
+
+fn load_pdf(path: &Path) -> Result<Document, MorphoError> {
+    Document::load(path).map_err(|err| MorphoError::ConversionFailed {
+        engine: EngineId::NativeRust.display_name().to_string(),
+        detail: format!("PDF okunamadı ({}): {err}", path.display()),
+    })
+}
+
+fn materialize_inherited_page_attrs(doc: &mut Document, page_id: ObjectId) {
+    let mut inherited: Vec<(Vec<u8>, Object)> = Vec::new();
+    let mut current_parent = doc
+        .get_object(page_id)
+        .ok()
+        .and_then(|o| o.as_dict().ok())
+        .and_then(|d| d.get(b"Parent").ok())
+        .and_then(|o| o.as_reference().ok());
+
+    let page_existing: Vec<Vec<u8>> = doc
+        .get_object(page_id)
+        .ok()
+        .and_then(|o| o.as_dict().ok())
+        .map(|d| d.iter().map(|(k, _)| k.clone()).collect())
+        .unwrap_or_default();
+
+    let mut depth = 0usize;
+    while let Some(parent_id) = current_parent {
+        if depth > 32 {
+            break;
+        }
+        depth += 1;
+        let Ok(parent_obj) = doc.get_object(parent_id) else {
+            break;
+        };
+        let Ok(parent_dict) = parent_obj.as_dict() else {
+            break;
+        };
+        for &key in INHERITED_PAGE_KEYS {
+            let already_present = page_existing.iter().any(|k| k.as_slice() == key)
+                || inherited.iter().any(|(k, _)| k.as_slice() == key);
+            if !already_present {
+                if let Ok(val) = parent_dict.get(key) {
+                    inherited.push((key.to_vec(), val.clone()));
+                }
+            }
+        }
+        current_parent = parent_dict
+            .get(b"Parent")
+            .ok()
+            .and_then(|o| o.as_reference().ok());
+    }
+
+    if !inherited.is_empty() {
+        if let Ok(Object::Dictionary(ref mut dict)) = doc.get_object_mut(page_id) {
+            for (k, v) in inherited {
+                dict.set(k, v);
+            }
+        }
+    }
+}
+
+fn build_combined_pdf(
+    sources: Vec<(Document, Vec<u32>)>,
+    output_path: &Path,
+) -> Result<usize, MorphoError> {
+    let engine = EngineId::NativeRust.display_name().to_string();
+    let mut max_id = 1u32;
+    let mut collected_pages: Vec<(ObjectId, Object)> = Vec::new();
+    let mut collected_objects: BTreeMap<ObjectId, Object> = BTreeMap::new();
+
+    for (mut doc, selected_pages) in sources {
+        let orig_pages = doc.get_pages();
+        for &page_num in &selected_pages {
+            if let Some(&orig_id) = orig_pages.get(&page_num) {
+                materialize_inherited_page_attrs(&mut doc, orig_id);
+            }
+        }
+
+        doc.renumber_objects_with(max_id);
+        max_id = doc.max_id + 1;
+
+        let renumbered_pages = doc.get_pages();
+        let mut selected_ids = Vec::with_capacity(selected_pages.len());
+        for page_num in selected_pages {
+            if let Some(&pid) = renumbered_pages.get(&page_num) {
+                if let Ok(obj) = doc.get_object(pid) {
+                    selected_ids.push(pid);
+                    collected_pages.push((pid, obj.clone()));
+                }
+            }
+        }
+
+        for (obj_id, obj) in doc.objects {
+            if selected_ids.contains(&obj_id) {
+                continue;
+            }
+            if let Ok(dict) = obj.as_dict() {
+                if let Ok(type_name) = dict.get(b"Type").and_then(Object::as_name) {
+                    if type_name == b"Catalog" || type_name == b"Pages" || type_name == b"Page" {
+                        continue;
+                    }
+                }
+            }
+            collected_objects.insert(obj_id, obj);
+        }
+    }
+
+    if collected_pages.is_empty() {
+        return Err(MorphoError::ConversionFailed {
+            engine,
+            detail: "Çıktı PDF için sayfa bulunamadı".to_string(),
+        });
+    }
+
+    let mut out_doc = Document::with_version("1.5");
+    out_doc.max_id = max_id;
+
+    let pages_id = out_doc.new_object_id();
+    let catalog_id = out_doc.new_object_id();
+
+    for (obj_id, obj) in collected_objects {
+        out_doc.objects.insert(obj_id, obj);
+    }
+
+    let mut kids: Vec<Object> = Vec::with_capacity(collected_pages.len());
+    let mut final_page_count = 0usize;
+
+    for (orig_pid, page_obj) in collected_pages {
+        // Handle duplicate page selections safely (e.g. "1, 1") by assigning a fresh object ID
+        let target_pid = if out_doc.objects.contains_key(&orig_pid) {
+            out_doc.new_object_id()
+        } else {
+            orig_pid
+        };
+        let mut dict = page_obj.as_dict().cloned().unwrap_or_default();
+        dict.set(b"Parent".to_vec(), Object::Reference(pages_id));
+        out_doc.objects.insert(target_pid, Object::Dictionary(dict));
+        kids.push(Object::Reference(target_pid));
+        final_page_count += 1;
+    }
+
+    let pages_dict = dictionary! {
+        "Type" => "Pages",
+        "Kids" => kids,
+        "Count" => final_page_count as i64,
+    };
+    out_doc
+        .objects
+        .insert(pages_id, Object::Dictionary(pages_dict));
+
+    let catalog_dict = dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages_id,
+    };
+    out_doc
+        .objects
+        .insert(catalog_id, Object::Dictionary(catalog_dict));
+
+    out_doc.trailer.set("Root", catalog_id);
+    out_doc.prune_objects();
+    out_doc.renumber_objects();
+
+    if let Some(parent) = output_path.parent() {
+        fs::create_dir_all(parent).map_err(|source| MorphoError::Io {
+            path: parent.display().to_string(),
+            source,
+        })?;
+    }
+
+    out_doc.save(output_path).map_err(|err| MorphoError::ConversionFailed {
+        engine,
+        detail: format!("PDF kaydedilemedi: {err}"),
+    })?;
+
+    Ok(final_page_count)
+}

@@ -1,5 +1,5 @@
 use crate::converter::{
-    convert_file_with_commit_lock, resolve_route, ConversionOptions, ConversionRequest,
+    convert_file_with_hooks, resolve_route, ConversionOptions, ConversionRequest, ProgressCallback,
 };
 use crate::engines::{EngineId, EngineRegistry};
 use crate::error::MorphoError;
@@ -14,6 +14,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 pub const MAX_LIBREOFFICE_CONCURRENCY: usize = 2;
+pub const MAX_FFMPEG_CONCURRENCY: usize = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobItem {
@@ -31,6 +32,7 @@ pub enum JobStatus {
     Running {
         engine: EngineId,
         engine_name: String,
+        progress: Option<u8>,
     },
     Completed {
         output_path: PathBuf,
@@ -118,6 +120,7 @@ pub async fn run_parallel_queue<F>(
     let limit = max_concurrency.clamp(1, 8);
     let global_sem = Arc::new(Semaphore::new(limit));
     let lo_sem = Arc::new(Semaphore::new(limit.min(MAX_LIBREOFFICE_CONCURRENCY)));
+    let ffmpeg_sem = Arc::new(Semaphore::new(limit.min(MAX_FFMPEG_CONCURRENCY)));
     let commit_lock = Arc::new(Mutex::new(()));
 
     let (tx, mut rx) = mpsc::unbounded_channel::<JobUpdate>();
@@ -130,6 +133,7 @@ pub async fn run_parallel_queue<F>(
         let engines = Arc::clone(&engines);
         let global_sem = Arc::clone(&global_sem);
         let lo_sem = Arc::clone(&lo_sem);
+        let ffmpeg_sem = Arc::clone(&ffmpeg_sem);
         let commit_lock = Arc::clone(&commit_lock);
         let out_dir = output_dir.clone();
         let def_opts = default_options.clone();
@@ -174,7 +178,7 @@ pub async fn run_parallel_queue<F>(
                 }
             };
 
-            // Fixed lock acquisition order: global_sem -> lo_sem (prevents deadlocks).
+            // Fixed lock acquisition order: global_sem -> engine_sem (prevents deadlocks).
             let global_permit = tokio::select! {
                 res = Arc::clone(&global_sem).acquire_owned() => match res {
                     Ok(permit) => permit,
@@ -191,9 +195,15 @@ pub async fn run_parallel_queue<F>(
                 }
             };
 
-            let lo_permit = if route.engine == EngineId::LibreOffice {
+            let engine_sem = match route.engine {
+                EngineId::LibreOffice => Some(Arc::clone(&lo_sem)),
+                EngineId::Ffmpeg => Some(Arc::clone(&ffmpeg_sem)),
+                _ => None,
+            };
+
+            let engine_permit = if let Some(sem) = engine_sem {
                 let p = tokio::select! {
-                    res = Arc::clone(&lo_sem).acquire_owned() => match res {
+                    res = sem.acquire_owned() => match res {
                         Ok(permit) => permit,
                         Err(_) => {
                             drop(global_permit);
@@ -214,13 +224,39 @@ pub async fn run_parallel_queue<F>(
                 None
             };
 
+            let initial_progress = if route.engine == EngineId::Ffmpeg {
+                Some(0)
+            } else {
+                None
+            };
+
             let _ = tx.send(JobUpdate {
                 job_id: job_id.clone(),
                 status: JobStatus::Running {
                     engine: route.engine,
                     engine_name: route.engine_name.clone(),
+                    progress: initial_progress,
                 },
             });
+
+            let progress_cb: Option<ProgressCallback> = if route.engine == EngineId::Ffmpeg {
+                let tx_p = tx.clone();
+                let id_p = job_id.clone();
+                let eng = route.engine;
+                let eng_name = route.engine_name.clone();
+                Some(Arc::new(move |pct| {
+                    let _ = tx_p.send(JobUpdate {
+                        job_id: id_p.clone(),
+                        status: JobStatus::Running {
+                            engine: eng,
+                            engine_name: eng_name.clone(),
+                            progress: Some(pct),
+                        },
+                    });
+                }))
+            } else {
+                None
+            };
 
             let req = ConversionRequest {
                 input_path: item.input_path,
@@ -229,12 +265,13 @@ pub async fn run_parallel_queue<F>(
                 options: item.options.unwrap_or(def_opts),
             };
 
-            let status = match convert_file_with_commit_lock(
+            let status = match convert_file_with_hooks(
                 &req,
                 &engines,
                 timeout,
                 job_token,
                 Some(commit_lock),
+                progress_cb,
             )
             .await
             {
@@ -253,7 +290,7 @@ pub async fn run_parallel_queue<F>(
                 },
             };
 
-            drop(lo_permit);
+            drop(engine_permit);
             drop(global_permit);
             controller_clone.finish_job(&job_id);
             let _ = tx.send(JobUpdate { job_id, status });

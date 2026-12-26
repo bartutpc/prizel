@@ -15,6 +15,7 @@ import type {
   EngineInfo,
   MultiPagePdfMode,
   ThemeMode,
+  VideoQuality,
 } from "../lib/tauri";
 import { Select } from "./Select";
 
@@ -295,6 +296,43 @@ export function SettingsPanel({
                 { value: 60, label: "60 saniye" },
                 { value: 120, label: "120 saniye (önerilen)" },
                 { value: 300, label: "300 saniye (5 dakika)" },
+                { value: 600, label: "600 saniye (10 dakika)" },
+                { value: 1800, label: "1800 saniye (30 dakika)" },
+              ]}
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              Varsayılan ses bit hızı
+            </label>
+            <Select<number>
+              fullWidth
+              value={config.audio_bitrate_kbps}
+              onChange={(kbps) => onUpdate({ audio_bitrate_kbps: kbps })}
+              options={[
+                { value: 128, label: "128 kbps (Küçük dosya)" },
+                { value: 192, label: "192 kbps (Dengeli — önerilen)" },
+                { value: 256, label: "256 kbps (Yüksek)" },
+                { value: 320, label: "320 kbps (Maksimum)" },
+              ]}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              Varsayılan video kalitesi
+            </label>
+            <Select<VideoQuality>
+              fullWidth
+              value={config.video_quality}
+              onChange={(quality) => onUpdate({ video_quality: quality })}
+              options={[
+                { value: "fast", label: "Hızlı (Düşük süre / boyut)" },
+                { value: "balanced", label: "Dengeli (önerilen)" },
+                { value: "high", label: "Yüksek (Maksimum netlik)" },
               ]}
             />
           </div>
@@ -317,7 +355,7 @@ export function SettingsPanel({
             ]}
           />
           <p className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-            Bellek tüketimini korumak için LibreOffice aynı anda en fazla 2 paralel işlem çalıştırır.
+            Kaynak kullanımını korumak için LibreOffice ve FFmpeg aynı anda en fazla 2 paralel işlem çalıştırır.
           </p>
         </div>
       </section>

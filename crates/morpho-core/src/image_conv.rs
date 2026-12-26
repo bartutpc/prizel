@@ -8,7 +8,7 @@ use image::metadata::Orientation;
 use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageFormat, ImageReader, Rgb, RgbImage};
 use std::fs::File;
 use std::io::{BufWriter, Cursor, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Generates a compact PNG data URL thumbnail preserving transparency and EXIF orientation.
 pub fn generate_thumbnail_data_url(path: &Path, max_dim: u32) -> Result<String, MorphoError> {
@@ -88,6 +88,11 @@ pub fn convert_image_sync(
     staged_out: &Path,
     jpeg_quality: u8,
 ) -> Result<(), MorphoError> {
+    if target == Format::Pdf {
+        write_images_as_pdf(&[input.to_path_buf()], staged_out, jpeg_quality)?;
+        return Ok(());
+    }
+
     let img = load_image_with_exif(input)?;
     let quality = jpeg_quality.clamp(1, 100);
     let engine = EngineId::NativeRust.display_name().to_string();
@@ -156,9 +161,6 @@ pub fn convert_image_sync(
                     detail: format!("ICO kaydedilemedi: {err}"),
                 })?;
         }
-        Format::Pdf => {
-            write_image_as_single_page_pdf(&img, staged_out, quality)?;
-        }
         _ => {
             return Err(MorphoError::InvalidInput(format!(
                 "Görsel motoru bu hedef formatı desteklemiyor: {}",
@@ -170,49 +172,61 @@ pub fn convert_image_sync(
     Ok(())
 }
 
-/// Writes a single-page PDF 1.4 wrapping an RGB JPEG XObject (DCTDecode).
+/// Writes one or more images into a multi-page PDF 1.4 wrapping RGB JPEG XObjects (DCTDecode).
 /// Pure Rust, zero external tools, works identically on desktop and mobile.
-fn write_image_as_single_page_pdf(
-    img: &DynamicImage,
-    staged_out: &Path,
+pub fn write_images_as_pdf(
+    inputs: &[PathBuf],
+    output_path: &Path,
     jpeg_quality: u8,
-) -> Result<(), MorphoError> {
+) -> Result<usize, MorphoError> {
+    if inputs.is_empty() {
+        return Err(MorphoError::InvalidInput(
+            "PDF oluşturmak için en az 1 görsel seçilmelidir".to_string(),
+        ));
+    }
+
     let engine = EngineId::NativeRust.display_name().to_string();
-    let rgb = flatten_on_white(img);
-    let width = rgb.width();
-    let height = rgb.height();
-    if width == 0 || height == 0 {
-        return Err(MorphoError::ConversionFailed {
-            engine,
-            detail: "Görsel boyutları sıfır olamaz".to_string(),
-        });
+    let quality = jpeg_quality.clamp(1, 100);
+
+    let mut pages_data: Vec<(u32, u32, f64, f64, Vec<u8>)> = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        let img = load_image_with_exif(input)?;
+        let rgb = flatten_on_white(&img);
+        let width = rgb.width();
+        let height = rgb.height();
+        if width == 0 || height == 0 {
+            return Err(MorphoError::ConversionFailed {
+                engine,
+                detail: format!("Görsel boyutları sıfır olamaz: {}", input.display()),
+            });
+        }
+
+        let mut jpeg_bytes = Vec::new();
+        let mut encoder = JpegEncoder::new_with_quality(&mut jpeg_bytes, quality);
+        encoder
+            .encode(rgb.as_raw(), width, height, ExtendedColorType::Rgb8)
+            .map_err(|err| MorphoError::ConversionFailed {
+                engine: engine.clone(),
+                detail: format!("PDF için JPEG verisi üretilemedi: {err}"),
+            })?;
+
+        let mut w_pt = (width as f64) * 0.75;
+        let mut h_pt = (height as f64) * 0.75;
+        let max_dim = w_pt.max(h_pt);
+        if max_dim > 1200.0 {
+            let scale = 1200.0 / max_dim;
+            w_pt *= scale;
+            h_pt *= scale;
+        }
+
+        pages_data.push((width, height, w_pt, h_pt, jpeg_bytes));
     }
 
-    let mut jpeg_bytes = Vec::new();
-    let mut encoder = JpegEncoder::new_with_quality(&mut jpeg_bytes, jpeg_quality.clamp(1, 100));
-    encoder
-        .encode(rgb.as_raw(), width, height, ExtendedColorType::Rgb8)
-        .map_err(|err| MorphoError::ConversionFailed {
-            engine,
-            detail: format!("PDF için JPEG verisi üretilemedi: {err}"),
-        })?;
-
-    // Map pixel size at 96 DPI -> PDF points (72 pt/in), capping huge pages at 1200 pt
-    // while keeping full embedded pixel resolution.
-    let mut w_pt = (width as f64) * 0.75;
-    let mut h_pt = (height as f64) * 0.75;
-    let max_dim = w_pt.max(h_pt);
-    if max_dim > 1200.0 {
-        let scale = 1200.0 / max_dim;
-        w_pt *= scale;
-        h_pt *= scale;
-    }
-
-    let content_stream = format!("q {w_pt:.2} 0 0 {h_pt:.2} 0 0 cm /Im0 Do Q\n");
-    let mut pdf: Vec<u8> = Vec::with_capacity(jpeg_bytes.len() + 1024);
+    let mut pdf: Vec<u8> = Vec::new();
     pdf.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
 
-    let mut offsets: Vec<usize> = Vec::with_capacity(6);
+    let page_count = pages_data.len();
+    let mut offsets: Vec<usize> = Vec::with_capacity(3 + page_count * 3);
     offsets.push(0); // object 0 (free)
 
     // Object 1: Catalog
@@ -220,39 +234,50 @@ fn write_image_as_single_page_pdf(
     pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
 
     // Object 2: Pages
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
-
-    // Object 3: Page
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(
-        format!(
-            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w_pt:.2} {h_pt:.2}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n"
-        )
-        .as_bytes(),
-    );
-
-    // Object 4: Image XObject
+    let kids: String = (0..page_count)
+        .map(|i| format!("{} 0 R", 3 + i * 3))
+        .collect::<Vec<_>>()
+        .join(" ");
     offsets.push(pdf.len());
     pdf.extend_from_slice(
-        format!(
-            "4 0 obj\n<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
-            jpeg_bytes.len()
-        )
-        .as_bytes(),
+        format!("2 0 obj\n<< /Type /Pages /Kids [{kids}] /Count {page_count} >>\nendobj\n")
+            .as_bytes(),
     );
-    pdf.extend_from_slice(&jpeg_bytes);
-    pdf.extend_from_slice(b"\nendstream\nendobj\n");
 
-    // Object 5: Content stream
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(
-        format!(
-            "5 0 obj\n<< /Length {} >>\nstream\n{content_stream}endstream\nendobj\n",
-            content_stream.len()
-        )
-        .as_bytes(),
-    );
+    for (i, (width, height, w_pt, h_pt, jpeg_bytes)) in pages_data.iter().enumerate() {
+        let page_obj = 3 + i * 3;
+        let img_obj = page_obj + 1;
+        let content_obj = page_obj + 2;
+        let content_stream = format!("q {w_pt:.2} 0 0 {h_pt:.2} 0 0 cm /Im0 Do Q\n");
+
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(
+            format!(
+                "{page_obj} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w_pt:.2} {h_pt:.2}] /Resources << /XObject << /Im0 {img_obj} 0 R >> >> /Contents {content_obj} 0 R >>\nendobj\n"
+            )
+            .as_bytes(),
+        );
+
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(
+            format!(
+                "{img_obj} 0 obj\n<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
+                jpeg_bytes.len()
+            )
+            .as_bytes(),
+        );
+        pdf.extend_from_slice(jpeg_bytes);
+        pdf.extend_from_slice(b"\nendstream\nendobj\n");
+
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(
+            format!(
+                "{content_obj} 0 obj\n<< /Length {} >>\nstream\n{content_stream}endstream\nendobj\n",
+                content_stream.len()
+            )
+            .as_bytes(),
+        );
+    }
 
     // xref table (each entry must be exactly 20 bytes)
     let xref_pos = pdf.len();
@@ -270,8 +295,17 @@ fn write_image_as_single_page_pdf(
         .as_bytes(),
     );
 
-    std::fs::write(staged_out, &pdf).map_err(|source| MorphoError::Io {
-        path: staged_out.display().to_string(),
+    if let Some(parent) = output_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|source| MorphoError::Io {
+            path: parent.display().to_string(),
+            source,
+        })?;
+    }
+
+    std::fs::write(output_path, &pdf).map_err(|source| MorphoError::Io {
+        path: output_path.display().to_string(),
         source,
-    })
+    })?;
+
+    Ok(page_count)
 }

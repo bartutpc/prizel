@@ -1,8 +1,10 @@
+use crate::archive_conv::convert_archive_sync;
 use crate::branding::DEFAULT_TIMEOUT_SECS;
-use crate::config::{AppConfig, ConflictPolicy, MultiPagePdfMode};
+use crate::config::{AppConfig, ConflictPolicy, MultiPagePdfMode, VideoQuality};
+use crate::data_conv::convert_data_sync;
 use crate::engines::{EngineId, EngineRegistry};
 use crate::error::MorphoError;
-use crate::format::{detect_from_path, Format, FormatCategory};
+use crate::format::{clean_file_stem, detect_from_path, Format, FormatCategory};
 use crate::image_conv::convert_image_sync;
 use crate::paths::{move_file_cross_fs, resolve_output_path, TempJobDir};
 #[cfg(feature = "external-tools")]
@@ -16,6 +18,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
+pub type ProgressCallback = Arc<dyn Fn(u8) + Send + Sync>;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ConversionOptions {
@@ -23,6 +27,8 @@ pub struct ConversionOptions {
     pub pdf_render_dpi: u16,
     pub conflict_policy: ConflictPolicy,
     pub multi_page_pdf_mode: MultiPagePdfMode,
+    pub audio_bitrate_kbps: u16,
+    pub video_quality: VideoQuality,
 }
 
 impl Default for ConversionOptions {
@@ -38,6 +44,8 @@ impl From<&AppConfig> for ConversionOptions {
             pdf_render_dpi: cfg.pdf_render_dpi,
             conflict_policy: cfg.conflict_policy,
             multi_page_pdf_mode: cfg.multi_page_pdf_mode,
+            audio_bitrate_kbps: cfg.audio_bitrate_kbps,
+            video_quality: cfg.video_quality,
         }
     }
 }
@@ -46,6 +54,7 @@ impl ConversionOptions {
     pub fn sanitized(mut self) -> Self {
         self.jpeg_quality = self.jpeg_quality.clamp(1, 100);
         self.pdf_render_dpi = self.pdf_render_dpi.clamp(72, 600);
+        self.audio_bitrate_kbps = self.audio_bitrate_kbps.clamp(64, 320);
         self
     }
 }
@@ -140,6 +149,46 @@ pub fn targets_for(source: Format, engines: &EngineRegistry) -> Vec<TargetOption
             .collect();
         out.push((Format::Pdf, EngineId::NativeRust));
         out
+    } else if source == Format::Gif {
+        vec![
+            (Format::Mp4, EngineId::Ffmpeg),
+            (Format::Webm, EngineId::Ffmpeg),
+            (Format::Mkv, EngineId::Ffmpeg),
+            (Format::Mov, EngineId::Ffmpeg),
+        ]
+    } else if source.is_video() {
+        let mut out: Vec<(Format, EngineId)> = Format::VIDEO_FORMATS
+            .iter()
+            .copied()
+            .filter(|&f| f != source)
+            .map(|f| (f, EngineId::Ffmpeg))
+            .collect();
+        out.push((Format::Gif, EngineId::Ffmpeg));
+        for &audio_fmt in Format::AUDIO_FORMATS {
+            out.push((audio_fmt, EngineId::Ffmpeg));
+        }
+        out
+    } else if source.is_audio() {
+        Format::AUDIO_FORMATS
+            .iter()
+            .copied()
+            .filter(|&f| f != source)
+            .map(|f| (f, EngineId::Ffmpeg))
+            .collect()
+    } else if source.is_data() {
+        Format::DATA_FORMATS
+            .iter()
+            .copied()
+            .filter(|&f| f != source)
+            .map(|f| (f, EngineId::NativeRust))
+            .collect()
+    } else if source.is_archive() {
+        Format::ARCHIVE_FORMATS
+            .iter()
+            .copied()
+            .filter(|&f| f != source)
+            .map(|f| (f, EngineId::NativeRust))
+            .collect()
     } else {
         match source {
             Format::Docx => vec![
@@ -261,15 +310,27 @@ pub async fn convert_file(
     timeout: Duration,
     cancel: CancellationToken,
 ) -> Result<ConversionResult, MorphoError> {
-    convert_file_with_commit_lock(req, engines, timeout, cancel, None).await
+    convert_file_with_hooks(req, engines, timeout, cancel, None, None).await
 }
 
 pub async fn convert_file_with_commit_lock(
     req: &ConversionRequest,
     engines: &EngineRegistry,
+    timeout: Duration,
+    cancel: CancellationToken,
+    commit_lock: Option<Arc<Mutex<()>>>,
+) -> Result<ConversionResult, MorphoError> {
+    convert_file_with_hooks(req, engines, timeout, cancel, commit_lock, None).await
+}
+
+pub async fn convert_file_with_hooks(
+    req: &ConversionRequest,
+    engines: &EngineRegistry,
     #[cfg_attr(not(feature = "external-tools"), allow(unused_variables))] timeout: Duration,
     cancel: CancellationToken,
     commit_lock: Option<Arc<Mutex<()>>>,
+    #[cfg_attr(not(feature = "external-tools"), allow(unused_variables))]
+    on_progress: Option<ProgressCallback>,
 ) -> Result<ConversionResult, MorphoError> {
     if cancel.is_cancelled() {
         return Err(MorphoError::Cancelled);
@@ -279,13 +340,7 @@ pub async fn convert_file_with_commit_lock(
     let options = req.options.clone().sanitized();
     let source = detect_from_path(&req.input_path)?;
     let route = resolve_route(source, req.target_format, engines)?;
-
-    let stem = req
-        .input_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "cikti".to_string());
+    let stem = clean_file_stem(&req.input_path);
 
     let target_dir = match &req.output_dir {
         Some(dir) => dir.clone(),
@@ -297,7 +352,8 @@ pub async fn convert_file_with_commit_lock(
             .unwrap_or_else(|| PathBuf::from(".")),
     };
 
-    let is_pdf_to_images = source == Format::Pdf && matches!(req.target_format, Format::Png | Format::Jpg);
+    let is_pdf_to_images =
+        source == Format::Pdf && matches!(req.target_format, Format::Png | Format::Jpg);
 
     // Pre-check conflict for single-file outputs so Skip avoids wasting conversion work.
     if !is_pdf_to_images && options.conflict_policy == ConflictPolicy::Skip {
@@ -439,6 +495,34 @@ pub async fn convert_file_with_commit_lock(
             })??;
             out_path
         }
+        (src, dst, EngineId::NativeRust) if src.is_data() => {
+            let input = req.input_path.clone();
+            let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
+            let out_for_task = out_path.clone();
+            tokio::task::spawn_blocking(move || {
+                convert_data_sync(&input, src, dst, &out_for_task)
+            })
+            .await
+            .map_err(|err| MorphoError::ConversionFailed {
+                engine: EngineId::NativeRust.display_name().to_string(),
+                detail: format!("Veri dönüştürme görevi çöktü: {err}"),
+            })??;
+            out_path
+        }
+        (src, dst, EngineId::NativeRust) if src.is_archive() => {
+            let input = req.input_path.clone();
+            let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
+            let out_for_task = out_path.clone();
+            tokio::task::spawn_blocking(move || {
+                convert_archive_sync(&input, src, dst, &out_for_task)
+            })
+            .await
+            .map_err(|err| MorphoError::ConversionFailed {
+                engine: EngineId::NativeRust.display_name().to_string(),
+                detail: format!("Arşiv dönüştürme görevi çöktü: {err}"),
+            })??;
+            out_path
+        }
         (Format::Markdown, Format::Html, EngineId::NativeRust) => {
             let md = read_utf8_lossy(&req.input_path)?;
             let html = wrap_utf8_html(&stem, &markdown_to_html_fragment(&md));
@@ -519,6 +603,34 @@ pub async fn convert_file_with_commit_lock(
                 })?;
             let out_path = temp.out_dir().join(format!("{stem}.txt"));
             run_pdftotext(bin, &req.input_path, &out_path, timeout, cancel.clone()).await?;
+            out_path
+        }
+        #[cfg(feature = "external-tools")]
+        (src, dst, EngineId::Ffmpeg) => {
+            let ffmpeg_bin = engines
+                .path_of(EngineId::Ffmpeg)
+                .ok_or_else(|| MorphoError::EngineUnavailable {
+                    engine: EngineId::Ffmpeg.display_name().to_string(),
+                })?;
+            let ffprobe_bin = engines.path_of(EngineId::Ffprobe).map(PathBuf::as_path);
+            let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
+            let effective_timeout = if src.is_video() || dst.is_video() {
+                timeout.max(Duration::from_secs(600))
+            } else {
+                timeout
+            };
+            run_ffmpeg(
+                ffmpeg_bin,
+                ffprobe_bin,
+                &req.input_path,
+                &out_path,
+                dst,
+                &options,
+                effective_timeout,
+                cancel.clone(),
+                on_progress,
+            )
+            .await?;
             out_path
         }
         #[cfg(not(feature = "external-tools"))]
@@ -792,6 +904,218 @@ fn normalize_blank_lines(input: &str) -> String {
         result.push('\n');
     }
     result
+}
+
+#[cfg(feature = "external-tools")]
+async fn probe_media_duration_us(
+    ffprobe_bin: &Path,
+    input_path: &Path,
+    cancel: CancellationToken,
+) -> Option<u64> {
+    use crate::process::run_command;
+    use tokio::process::Command;
+
+    let mut cmd = Command::new(ffprobe_bin);
+    cmd.arg("-v")
+        .arg("error")
+        .arg("-show_entries")
+        .arg("format=duration")
+        .arg("-of")
+        .arg("default=noprint_wrappers=1:nokey=1")
+        .arg(input_path);
+
+    let output = run_command(&mut cmd, "ffprobe", Duration::from_secs(5), cancel)
+        .await
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let secs = text.trim().parse::<f64>().ok()?;
+    if secs.is_finite() && secs > 0.0 {
+        Some((secs * 1_000_000.0) as u64)
+    } else {
+        None
+    }
+}
+
+#[cfg(feature = "external-tools")]
+#[allow(clippy::too_many_arguments)]
+async fn run_ffmpeg(
+    ffmpeg_bin: &Path,
+    ffprobe_bin: Option<&Path>,
+    input_path: &Path,
+    output_path: &Path,
+    target: Format,
+    options: &ConversionOptions,
+    timeout: Duration,
+    cancel: CancellationToken,
+    on_progress: Option<ProgressCallback>,
+) -> Result<(), MorphoError> {
+    use crate::process::run_command_with_progress;
+    use tokio::process::Command;
+
+    let total_us = if let Some(probe) = ffprobe_bin {
+        probe_media_duration_us(probe, input_path, cancel.clone()).await
+    } else {
+        None
+    };
+
+    let bitrate = format!("{}k", options.audio_bitrate_kbps.clamp(64, 320));
+    let mut cmd = Command::new(ffmpeg_bin);
+    cmd.arg("-y")
+        .arg("-nostdin")
+        .arg("-hide_banner")
+        .arg("-loglevel")
+        .arg("error")
+        .arg("-progress")
+        .arg("pipe:1")
+        .arg("-i")
+        .arg(input_path);
+
+    match target {
+        Format::Mp3 => {
+            cmd.args(["-vn", "-c:a", "libmp3lame", "-b:a", &bitrate]);
+        }
+        Format::Wav => {
+            cmd.args(["-vn", "-c:a", "pcm_s16le"]);
+        }
+        Format::Flac => {
+            cmd.args(["-vn", "-c:a", "flac"]);
+        }
+        Format::Ogg => {
+            cmd.args(["-vn", "-c:a", "libvorbis", "-b:a", &bitrate]);
+        }
+        Format::M4a => {
+            cmd.args(["-vn", "-c:a", "aac", "-b:a", &bitrate, "-movflags", "+faststart"]);
+        }
+        Format::Opus => {
+            cmd.args(["-vn", "-c:a", "libopus", "-b:a", &bitrate]);
+        }
+        Format::Gif => {
+            cmd.args([
+                "-vf",
+                "fps=12,scale='min(640,iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer",
+                "-loop",
+                "0",
+            ]);
+        }
+        Format::Webm => {
+            let (crf, cpu_used) = match options.video_quality {
+                VideoQuality::Fast => ("36", "4"),
+                VideoQuality::Balanced => ("31", "2"),
+                VideoQuality::High => ("26", "1"),
+            };
+            cmd.args([
+                "-vf",
+                "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-c:v",
+                "libvpx-vp9",
+                "-b:v",
+                "0",
+                "-crf",
+                crf,
+                "-deadline",
+                "good",
+                "-cpu-used",
+                cpu_used,
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "libopus",
+                "-b:a",
+                &bitrate,
+            ]);
+        }
+        Format::Mp4 | Format::Mov | Format::Mkv | Format::Avi => {
+            let (crf, preset) = match options.video_quality {
+                VideoQuality::Fast => ("26", "veryfast"),
+                VideoQuality::Balanced => ("22", "medium"),
+                VideoQuality::High => ("18", "slow"),
+            };
+            cmd.args([
+                "-vf",
+                "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-c:v",
+                "libx264",
+                "-preset",
+                preset,
+                "-crf",
+                crf,
+                "-pix_fmt",
+                "yuv420p",
+            ]);
+            if target == Format::Avi {
+                cmd.args(["-c:a", "libmp3lame", "-b:a", &bitrate]);
+            } else {
+                cmd.args(["-c:a", "aac", "-b:a", &bitrate]);
+            }
+            if matches!(target, Format::Mp4 | Format::Mov) {
+                cmd.args(["-movflags", "+faststart"]);
+            }
+        }
+        _ => {
+            return Err(MorphoError::InvalidInput(format!(
+                "FFmpeg hedef formatı desteklenmiyor: {}",
+                target.label()
+            )));
+        }
+    }
+
+    cmd.arg(output_path);
+
+    let mut last_pct: Option<u8> = None;
+    let mut last_emit = Instant::now() - Duration::from_secs(1);
+
+    let output = run_command_with_progress(
+        &mut cmd,
+        EngineId::Ffmpeg.display_name(),
+        timeout,
+        cancel,
+        move |line| {
+            let Some(cb) = on_progress.as_ref() else {
+                return;
+            };
+            let trimmed = line.trim();
+            if trimmed == "progress=end" {
+                cb(100);
+                last_pct = Some(100);
+                return;
+            }
+            let Some(total) = total_us else {
+                return;
+            };
+            let time_us = trimmed
+                .strip_prefix("out_time_us=")
+                .or_else(|| trimmed.strip_prefix("out_time_ms="))
+                .and_then(|v| v.parse::<u64>().ok());
+            if let Some(us) = time_us {
+                let pct = ((us.saturating_mul(100)) / total.max(1)).min(99) as u8;
+                let changed = last_pct.is_none_or(|prev| pct > prev);
+                if changed && last_emit.elapsed() >= Duration::from_millis(120) {
+                    cb(pct);
+                    last_pct = Some(pct);
+                    last_emit = Instant::now();
+                }
+            }
+        },
+    )
+    .await?;
+
+    if !output.status.success() {
+        let raw_detail = combine_process_output(&output.stderr, &output.stdout);
+        let detail = if raw_detail.contains("Output file does not contain any stream") {
+            "Girdi dosyasında dönüştürülecek ses veya video akışı bulunamadı".to_string()
+        } else {
+            raw_detail
+        };
+        return Err(MorphoError::ConversionFailed {
+            engine: EngineId::Ffmpeg.display_name().to_string(),
+            detail,
+        });
+    }
+
+    Ok(())
 }
 
 #[cfg(feature = "external-tools")]

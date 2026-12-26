@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  FileStack,
   History,
   Monitor,
   Moon,
@@ -8,7 +9,7 @@ import {
 } from "lucide-react";
 import type { ThemeMode } from "../lib/tauri";
 
-export type AppTab = "convert" | "history" | "settings";
+export type AppTab = "convert" | "pdf_tools" | "history" | "settings";
 
 interface SidebarProps {
   activeTab: AppTab;
@@ -27,6 +28,7 @@ const THEME_META: Record<ThemeMode, { label: string; icon: typeof Moon }> = {
 
 const NAV_ITEMS: Array<{ id: AppTab; label: string; icon: typeof ArrowLeftRight }> = [
   { id: "convert", label: "Dönüştür", icon: ArrowLeftRight },
+  { id: "pdf_tools", label: "PDF Araçları", icon: FileStack },
   { id: "history", label: "Geçmiş", icon: History },
   { id: "settings", label: "Ayarlar", icon: Settings },
 ];
@@ -61,7 +63,7 @@ export function Sidebar({
               Morpho
             </span>
             <span className="font-mono text-[10px] font-medium text-zinc-400 dark:text-zinc-500">
-              v0.3.1
+              v0.4-beta
             </span>
           </div>
         </div>
@@ -111,7 +113,7 @@ export function Sidebar({
         </nav>
 
         <div className="mt-4 space-y-2.5 border-t border-zinc-200/80 pt-3.5 dark:border-zinc-800/80">
-          <div className="space-y-1.5 px-2 text-[11px] text-zinc-500 dark:text-zinc-500">
+          <div className="space-y-1.5 px-2 text-[11px] text-zinc-500">
             <div className="flex items-center justify-between">
               <span>Dosya ekle</span>
               <kbd className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
@@ -149,7 +151,7 @@ export function Sidebar({
           <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Morpho
           </span>
-          <span className="font-mono text-[10px] text-zinc-400">v0.3.1</span>
+          <span className="font-mono text-[10px] text-zinc-400">v0.4</span>
         </div>
         <button
           type="button"
@@ -171,16 +173,16 @@ export function Sidebar({
               key={id}
               type="button"
               onClick={() => onTabChange(id)}
-              className={`relative flex flex-1 flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] font-medium transition ${
+              className={`relative flex flex-1 flex-col items-center gap-0.5 rounded-lg py-1 text-[10px] font-medium transition ${
                 active
                   ? "text-indigo-600 dark:text-indigo-400"
                   : "text-zinc-500 dark:text-zinc-400"
               }`}
             >
               <Icon className="h-4 w-4" />
-              <span>{label}</span>
+              <span className="truncate">{label}</span>
               {badge > 0 && (
-                <span className="absolute right-4 top-0.5 rounded-full bg-indigo-500 px-1 font-mono text-[9px] font-semibold leading-tight text-white">
+                <span className="absolute right-2 top-0.5 rounded-full bg-indigo-500 px-1 font-mono text-[9px] font-semibold leading-tight text-white">
                   {badge}
                 </span>
               )}

@@ -1,20 +1,30 @@
 use image::{ImageFormat, Rgba, RgbaImage};
-use morpho_core::config::{AppConfig, ConfigStore, ConflictPolicy, MultiPagePdfMode, ThemeMode};
-use morpho_core::converter::{convert_file, targets_for, ConversionOptions, ConversionRequest};
+use morpho_core::config::{
+    AppConfig, ConfigStore, ConflictPolicy, MultiPagePdfMode, ThemeMode, VideoQuality,
+};
+use morpho_core::converter::{
+    convert_file, convert_file_with_hooks, targets_for, ConversionOptions, ConversionRequest,
+};
 use morpho_core::engines::{EngineId, EngineRegistry};
 use morpho_core::error::MorphoError;
-use morpho_core::format::{detect_from_path, Format};
+use morpho_core::format::{clean_file_stem, detect_from_path, Format};
 use morpho_core::history::{HistoryEntry, HistoryStore, MAX_HISTORY_ENTRIES};
+use morpho_core::image_conv::write_images_as_pdf;
 use morpho_core::paths::{
     cleanup_stale_temp_dirs_in, resolve_unique_output_path, TempJobDir,
+};
+use morpho_core::pdf_tools::{
+    merge_pdfs_sync, parse_page_ranges, pdf_page_count, split_pdf_all_pages_sync,
+    split_pdf_extract_range_sync,
 };
 use morpho_core::queue::{
     run_parallel_queue, run_sequential_queue, JobItem, JobStatus, QueueController,
 };
 use std::collections::HashSet;
 use std::fs;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -281,12 +291,16 @@ fn test_config_store_roundtrip_and_sanitization() {
         multi_page_pdf_mode: MultiPagePdfMode::Flat,
         timeout_secs: 9999,
         max_concurrency: 99,
+        audio_bitrate_kbps: 999,
+        video_quality: VideoQuality::High,
     };
     let saved = store.save(&custom).expect("save config");
     assert_eq!(saved.jpeg_quality, 100);
     assert_eq!(saved.pdf_render_dpi, 72);
-    assert_eq!(saved.timeout_secs, 600);
+    assert_eq!(saved.timeout_secs, 3600);
     assert_eq!(saved.max_concurrency, 8);
+    assert_eq!(saved.audio_bitrate_kbps, 320);
+    assert_eq!(saved.video_quality, VideoQuality::High);
 
     let loaded = store.load();
     assert_eq!(loaded, saved);
@@ -460,6 +474,330 @@ fn test_thumbnail_data_url_generation() {
             .expect("thumbnail üretilmeli");
         assert!(data_url.starts_with("data:image/png;base64,"));
         assert!(data_url.len() > 64);
+    }
+}
+
+#[tokio::test]
+async fn test_data_conversions_json_yaml_toml_csv() {
+    let dir = TestDir::new();
+    let engines = EngineRegistry::native_only();
+    let opts = ConversionOptions::default();
+
+    let csv_path = dir.path().join("sehirler.csv");
+    fs::write(
+        &csv_path,
+        "sehir,plaka,aktif,not\nİstanbul,34,true,Boğaziçi\nEskişehir,26,false,Öğrenci kenti\n",
+    )
+    .unwrap();
+
+    // CSV -> JSON -> YAML -> TOML -> CSV
+    let mut cur = csv_path;
+    for target in [Format::Json, Format::Yaml, Format::Toml, Format::Csv] {
+        let res = convert_file(
+            &ConversionRequest {
+                input_path: cur,
+                target_format: target,
+                output_dir: Some(dir.path().to_path_buf()),
+                options: opts.clone(),
+            },
+            &engines,
+            Duration::from_secs(30),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("Veri zinciri -> {target} başarısız: {e}"));
+        cur = res.output_path;
+    }
+
+    let final_csv = fs::read_to_string(&cur).unwrap();
+    assert!(final_csv.contains("İstanbul"));
+    assert!(final_csv.contains("Eskişehir"));
+    assert!(final_csv.contains("Boğaziçi"));
+    assert!(final_csv.contains("Öğrenci kenti"));
+
+    // JSON with nulls and root array must convert cleanly to TOML
+    let null_json = dir.path().join("nulls.json");
+    fs::write(
+        &null_json,
+        r#"[{"ad":"Çağrı","bos":null,"puan":10},{"ad":"Üzüm","bos":"var","puan":20}]"#,
+    )
+    .unwrap();
+    let toml_res = convert_file(
+        &ConversionRequest {
+            input_path: null_json,
+            target_format: Format::Toml,
+            output_dir: Some(dir.path().to_path_buf()),
+            options: opts,
+        },
+        &engines,
+        Duration::from_secs(30),
+        CancellationToken::new(),
+    )
+    .await
+    .expect("null içeren JSON -> TOML");
+    let toml_text = fs::read_to_string(&toml_res.output_path).unwrap();
+    assert!(toml_text.contains("Çağrı"));
+    assert!(toml_text.contains("items"));
+}
+
+#[tokio::test]
+async fn test_archive_conversions_zip_and_targz() {
+    let dir = TestDir::new();
+    let engines = EngineRegistry::native_only();
+    let opts = ConversionOptions::default();
+
+    let zip_path = dir.path().join("yedek.zip");
+    {
+        let file = fs::File::create(&zip_path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let options =
+            zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        zip.add_directory("klasor/", options).unwrap();
+        zip.start_file("klasor/not.txt", options).unwrap();
+        zip.write_all("Türkçe arşiv testi ğĞşŞıİöÖüÜçÇ".as_bytes()).unwrap();
+        zip.finish().unwrap();
+    }
+
+    assert_eq!(detect_from_path(&zip_path).unwrap(), Format::Zip);
+
+    // ZIP -> TAR.GZ
+    let targz_res = convert_file(
+        &ConversionRequest {
+            input_path: zip_path,
+            target_format: Format::TarGz,
+            output_dir: Some(dir.path().to_path_buf()),
+            options: opts.clone(),
+        },
+        &engines,
+        Duration::from_secs(30),
+        CancellationToken::new(),
+    )
+    .await
+    .expect("ZIP -> TAR.GZ");
+    assert_eq!(detect_from_path(&targz_res.output_path).unwrap(), Format::TarGz);
+    assert_eq!(clean_file_stem(&targz_res.output_path), "yedek");
+    assert!(targz_res.output_path.ends_with("yedek.tar.gz"));
+
+    // TAR.GZ -> ZIP
+    let out_dir = dir.path().join("out");
+    fs::create_dir_all(&out_dir).unwrap();
+    let zip_back = convert_file(
+        &ConversionRequest {
+            input_path: targz_res.output_path,
+            target_format: Format::Zip,
+            output_dir: Some(out_dir),
+            options: opts,
+        },
+        &engines,
+        Duration::from_secs(30),
+        CancellationToken::new(),
+    )
+    .await
+    .expect("TAR.GZ -> ZIP");
+    assert_eq!(detect_from_path(&zip_back.output_path).unwrap(), Format::Zip);
+    assert!(zip_back.output_path.ends_with("yedek.zip"));
+
+    let mut archive = zip::ZipArchive::new(fs::File::open(&zip_back.output_path).unwrap()).unwrap();
+    let mut note = archive.by_name("klasor/not.txt").expect("dosya arşivde olmalı");
+    let mut content = String::new();
+    note.read_to_string(&mut content).unwrap();
+    assert_eq!(content, "Türkçe arşiv testi ğĞşŞıİöÖüÜçÇ");
+}
+
+#[test]
+fn test_pdf_tools_merge_split_and_images_to_pdf() {
+    let dir = TestDir::new();
+
+    // Parse ranges validation
+    assert_eq!(parse_page_ranges("1-3, 5", 6).unwrap(), vec![1, 2, 3, 5]);
+    assert!(parse_page_ranges("0", 5).is_err());
+    assert!(parse_page_ranges("4-2", 5).is_err());
+    assert!(parse_page_ranges("6", 5).is_err());
+    assert!(parse_page_ranges("", 5).is_err());
+
+    // Multi-image -> single 3-page PDF
+    let mut imgs = Vec::new();
+    for i in 0..3 {
+        let p = dir.path().join(format!("img_{i}.png"));
+        make_rgba_sample(80 + i * 10, 60).save_with_format(&p, ImageFormat::Png).unwrap();
+        imgs.push(p);
+    }
+    let img_pdf = dir.path().join("galeri.pdf");
+    let pages = write_images_as_pdf(&imgs, &img_pdf, 85).expect("3 görsel -> PDF");
+    assert_eq!(pages, 3);
+    assert_eq!(pdf_page_count(&img_pdf).unwrap(), 3);
+
+    // Merge with another 2-page PDF -> 5 pages
+    let two_page = dir.path().join("iki.pdf");
+    write_two_page_pdf(&two_page);
+    let merged = dir.path().join("birlesik.pdf");
+    let merged_pages = merge_pdfs_sync(&[img_pdf.clone(), two_page], &merged).expect("PDF birleştir");
+    assert_eq!(merged_pages, 5);
+    assert_eq!(pdf_page_count(&merged).unwrap(), 5);
+
+    // Split range ("1, 3-4") -> 3 pages
+    let extracted = dir.path().join("secilen.pdf");
+    let extracted_pages =
+        split_pdf_extract_range_sync(&merged, &parse_page_ranges("1, 3-4", 5).unwrap(), &extracted)
+            .expect("aralık çıkar");
+    assert_eq!(extracted_pages, 3);
+    assert_eq!(pdf_page_count(&extracted).unwrap(), 3);
+
+    // Split all pages into subfolder -> 3 files
+    let (subfolder, created) =
+        split_pdf_all_pages_sync(&img_pdf, dir.path(), "galeri", ConflictPolicy::Rename)
+            .expect("tüm sayfaları böl");
+    assert!(subfolder.is_dir());
+    assert_eq!(created.len(), 3);
+    assert!(created[0].ends_with("sayfa_01.pdf"));
+    assert_eq!(pdf_page_count(&created[2]).unwrap(), 1);
+}
+
+#[cfg(feature = "external-tools")]
+#[tokio::test]
+async fn test_ffmpeg_media_matrix_and_real_progress() {
+    let engines = EngineRegistry::detect_all();
+    assert!(engines.is_available(EngineId::Ffmpeg), "FFmpeg kurulu olmalı");
+    assert!(engines.is_available(EngineId::Ffprobe), "ffprobe kurulu olmalı");
+
+    let dir = TestDir::new();
+    let out_dir = dir.path().join("media_out");
+    fs::create_dir_all(&out_dir).unwrap();
+    let timeout = Duration::from_secs(120);
+    let opts = ConversionOptions::default();
+
+    // Generate synthetic 1.5s MP4 with ODD dimensions (161x121) + stereo sine audio
+    let src_mp4 = dir.path().join("odd_sample.mp4");
+    let status = std::process::Command::new(engines.path_of(EngineId::Ffmpeg).unwrap())
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=161x121:d=1.5:r=24",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1.5",
+            "-vf",
+            "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+        ])
+        .arg(&src_mp4)
+        .status()
+        .expect("sentetik test videosu üretilmeli");
+    assert!(status.success());
+    assert_eq!(detect_from_path(&src_mp4).unwrap(), Format::Mp4);
+
+    // MP4 -> MKV with progress callback
+    let seen_progress: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_clone = Arc::clone(&seen_progress);
+    let mkv_res = convert_file_with_hooks(
+        &ConversionRequest {
+            input_path: src_mp4.clone(),
+            target_format: Format::Mkv,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+        None,
+        Some(Arc::new(move |pct| {
+            seen_clone.lock().unwrap().push(pct);
+        })),
+    )
+    .await
+    .expect("MP4 -> MKV");
+    assert_eq!(detect_from_path(&mkv_res.output_path).unwrap(), Format::Mkv);
+    assert!(
+        seen_progress.lock().unwrap().contains(&100),
+        "FFmpeg progress=end ile %100 bildirmeli"
+    );
+
+    // MP4 -> WebM, GIF -> MP4, MP4 -> MP3
+    let webm_res = convert_file(
+        &ConversionRequest {
+            input_path: src_mp4.clone(),
+            target_format: Format::Webm,
+            output_dir: Some(out_dir.clone()),
+            options: ConversionOptions {
+                video_quality: VideoQuality::Fast,
+                ..opts.clone()
+            },
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("MP4 -> WebM");
+    assert_eq!(detect_from_path(&webm_res.output_path).unwrap(), Format::Webm);
+
+    let gif_res = convert_file(
+        &ConversionRequest {
+            input_path: src_mp4.clone(),
+            target_format: Format::Gif,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("MP4 -> GIF");
+    assert_eq!(detect_from_path(&gif_res.output_path).unwrap(), Format::Gif);
+
+    let gif_mp4 = convert_file(
+        &ConversionRequest {
+            input_path: gif_res.output_path,
+            target_format: Format::Mp4,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("GIF -> MP4");
+    assert_eq!(detect_from_path(&gif_mp4.output_path).unwrap(), Format::Mp4);
+
+    // Audio chain: MP4 -> MP3 -> WAV -> FLAC -> OGG -> M4A -> OPUS
+    let mut cur = src_mp4;
+    for target in [
+        Format::Mp3,
+        Format::Wav,
+        Format::Flac,
+        Format::Ogg,
+        Format::M4a,
+        Format::Opus,
+    ] {
+        let res = convert_file(
+            &ConversionRequest {
+                input_path: cur,
+                target_format: target,
+                output_dir: Some(out_dir.clone()),
+                options: opts.clone(),
+            },
+            &engines,
+            timeout,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("Ses zinciri -> {target} başarısız: {e}"));
+        assert_eq!(detect_from_path(&res.output_path).unwrap(), target);
+        cur = res.output_path;
     }
 }
 

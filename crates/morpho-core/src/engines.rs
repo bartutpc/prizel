@@ -9,6 +9,8 @@ pub enum EngineId {
     Pandoc,
     PdfToText,
     PdfToPpm,
+    Ffmpeg,
+    Ffprobe,
 }
 
 impl EngineId {
@@ -19,6 +21,8 @@ impl EngineId {
             EngineId::Pandoc => "Pandoc",
             EngineId::PdfToText => "pdftotext",
             EngineId::PdfToPpm => "pdftoppm",
+            EngineId::Ffmpeg => "FFmpeg",
+            EngineId::Ffprobe => "ffprobe",
         }
     }
 }
@@ -51,6 +55,8 @@ impl EngineRegistry {
             detect_pandoc(),
             detect_pdftotext(),
             detect_pdftoppm(),
+            detect_ffmpeg(),
+            detect_ffprobe(),
         ];
 
         Self { engines }
@@ -70,6 +76,8 @@ impl EngineRegistry {
                 unavailable(EngineId::Pandoc),
                 unavailable(EngineId::PdfToText),
                 unavailable(EngineId::PdfToPpm),
+                unavailable(EngineId::Ffmpeg),
+                unavailable(EngineId::Ffprobe),
             ],
         }
     }
@@ -147,6 +155,28 @@ fn detect_pdftoppm() -> EngineInfo {
 #[cfg(not(feature = "external-tools"))]
 fn detect_pdftoppm() -> EngineInfo {
     unavailable(EngineId::PdfToPpm)
+}
+
+#[cfg(feature = "external-tools")]
+fn detect_ffmpeg() -> EngineInfo {
+    let bin = which::which("ffmpeg").ok();
+    detect_external(EngineId::Ffmpeg, bin, &["-version"])
+}
+
+#[cfg(not(feature = "external-tools"))]
+fn detect_ffmpeg() -> EngineInfo {
+    unavailable(EngineId::Ffmpeg)
+}
+
+#[cfg(feature = "external-tools")]
+fn detect_ffprobe() -> EngineInfo {
+    let bin = which::which("ffprobe").ok();
+    detect_external(EngineId::Ffprobe, bin, &["-version"])
+}
+
+#[cfg(not(feature = "external-tools"))]
+fn detect_ffprobe() -> EngineInfo {
+    unavailable(EngineId::Ffprobe)
 }
 
 #[cfg(feature = "external-tools")]

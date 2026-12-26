@@ -1,15 +1,19 @@
 import {
   ArrowRight,
+  Braces,
+  FileArchive,
   FileText,
+  Film,
   FolderOpen,
   History,
   Image as ImageIcon,
+  Music,
   Search,
   Trash2,
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import type { HistoryEntry } from "../lib/tauri";
+import type { FormatCategory, HistoryEntry } from "../lib/tauri";
 
 interface HistoryPanelProps {
   entries: HistoryEntry[];
@@ -39,6 +43,45 @@ function formatTimestamp(ms: number): string {
     }).format(new Date(ms));
   } catch {
     return "";
+  }
+}
+
+function categoryBadge(category: FormatCategory): {
+  bg: string;
+  icon: typeof FileText;
+} {
+  switch (category) {
+    case "image":
+      return {
+        bg: "bg-sky-500/10 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300",
+        icon: ImageIcon,
+      };
+    case "video":
+      return {
+        bg: "bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300",
+        icon: Film,
+      };
+    case "audio":
+      return {
+        bg: "bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300",
+        icon: Music,
+      };
+    case "data":
+      return {
+        bg: "bg-cyan-500/10 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-300",
+        icon: Braces,
+      };
+    case "archive":
+      return {
+        bg: "bg-orange-500/10 text-orange-600 dark:bg-orange-500/15 dark:text-orange-300",
+        icon: FileArchive,
+      };
+    case "document":
+    default:
+      return {
+        bg: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300",
+        icon: FileText,
+      };
   }
 }
 
@@ -126,84 +169,80 @@ export function HistoryPanel({
         </div>
       ) : (
         <ul className="space-y-2">
-          {filtered.map((entry) => (
-            <li
-              key={entry.id}
-              className="rounded-xl border border-zinc-200/90 bg-white px-3.5 py-3 transition hover:border-zinc-300 dark:border-zinc-800/80 dark:bg-[#111114] dark:hover:border-zinc-700/90"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                      entry.category === "image"
-                        ? "bg-sky-500/10 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300"
-                        : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
-                    }`}
-                  >
-                    {entry.category === "image" ? (
-                      <ImageIcon className="h-4 w-4" />
-                    ) : (
-                      <FileText className="h-4 w-4" />
-                    )}
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <p
-                      title={entry.input_path}
-                      className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100"
+          {filtered.map((entry) => {
+            const badge = categoryBadge(entry.category);
+            const Icon = badge.icon;
+            return (
+              <li
+                key={entry.id}
+                className="rounded-xl border border-zinc-200/90 bg-white px-3.5 py-3 transition hover:border-zinc-300 dark:border-zinc-800/80 dark:bg-[#111114] dark:hover:border-zinc-700/90"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <div
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${badge.bg}`}
                     >
-                      {entry.input_name}
-                    </p>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-                      <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                        {entry.source_label}
-                      </span>
-                      <ArrowRight className="h-3 w-3 text-zinc-400" />
-                      <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
-                        {entry.target_label}
-                      </span>
-                      <span>· {entry.engine_name}</span>
-                      <span>· {formatDuration(entry.duration_ms)}</span>
-                      <span>
-                        ·{" "}
-                        {entry.output_count > 1
-                          ? `${entry.output_count} sayfa · `
-                          : ""}
-                        {formatBytes(entry.output_size_bytes)}
-                      </span>
+                      <Icon className="h-4 w-4" />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <p
+                        title={entry.input_path}
+                        className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100"
+                      >
+                        {entry.input_name}
+                      </p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                        <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                          {entry.source_label}
+                        </span>
+                        <ArrowRight className="h-3 w-3 text-zinc-400" />
+                        <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                          {entry.target_label}
+                        </span>
+                        <span>· {entry.engine_name}</span>
+                        <span>· {formatDuration(entry.duration_ms)}</span>
+                        <span>
+                          ·{" "}
+                          {entry.output_count > 1
+                            ? `${entry.output_count} sayfa · `
+                            : ""}
+                          {formatBytes(entry.output_size_bytes)}
+                        </span>
+                      </div>
                     </div>
                   </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                      {formatTimestamp(entry.timestamp_ms)}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onReveal(entry.output_files[0] ?? entry.output_path)
+                      }
+                      title={entry.output_path}
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-800 transition hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                    >
+                      <FolderOpen className="h-3 w-3" />
+                      <span>Klasörde Göster</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onRemove(entry.id)}
+                      title="Kaydı sil"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
-                    {formatTimestamp(entry.timestamp_ms)}
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onReveal(entry.output_files[0] ?? entry.output_path)
-                    }
-                    title={entry.output_path}
-                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-800 transition hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-                  >
-                    <FolderOpen className="h-3 w-3" />
-                    <span>Klasörde Göster</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onRemove(entry.id)}
-                    title="Kaydı sil"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
