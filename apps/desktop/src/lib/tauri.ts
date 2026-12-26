@@ -39,6 +39,25 @@ export interface AppConfig {
   pdf_render_dpi: number;
   multi_page_pdf_mode: MultiPagePdfMode;
   timeout_secs: number;
+  max_concurrency: number;
+}
+
+export interface HistoryEntry {
+  id: string;
+  timestamp_ms: number;
+  input_path: string;
+  input_name: string;
+  category: FormatCategory;
+  source_format: Format;
+  source_label: string;
+  target_format: Format;
+  target_label: string;
+  output_path: string;
+  output_files: string[];
+  output_count: number;
+  engine_name: string;
+  duration_ms: number;
+  output_size_bytes: number;
 }
 
 export interface ConversionOptions {
@@ -126,6 +145,24 @@ export async function resetConfig(): Promise<AppConfig> {
 
 export async function getConfigPath(): Promise<string> {
   return invoke<string>("get_config_path");
+}
+
+export async function getHistory(): Promise<HistoryEntry[]> {
+  return invoke<HistoryEntry[]>("get_history");
+}
+
+export async function removeHistoryItem(id: string): Promise<HistoryEntry[]> {
+  return invoke<HistoryEntry[]>("remove_history_item", { id });
+}
+
+export async function clearHistory(): Promise<void> {
+  return invoke<void>("clear_history");
+}
+
+export async function onHistoryUpdated(
+  handler: (entries: HistoryEntry[]) => void,
+): Promise<UnlistenFn> {
+  return listen<HistoryEntry[]>("history:updated", (event) => handler(event.payload));
 }
 
 export async function cleanupTemp(): Promise<number> {

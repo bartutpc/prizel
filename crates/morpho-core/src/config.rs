@@ -40,6 +40,7 @@ pub struct AppConfig {
     pub pdf_render_dpi: u16,
     pub multi_page_pdf_mode: MultiPagePdfMode,
     pub timeout_secs: u64,
+    pub max_concurrency: usize,
 }
 
 impl Default for AppConfig {
@@ -52,6 +53,7 @@ impl Default for AppConfig {
             pdf_render_dpi: 150,
             multi_page_pdf_mode: MultiPagePdfMode::Subfolder,
             timeout_secs: DEFAULT_TIMEOUT_SECS,
+            max_concurrency: 4,
         }
     }
 }
@@ -61,6 +63,7 @@ impl AppConfig {
         self.jpeg_quality = self.jpeg_quality.clamp(1, 100);
         self.pdf_render_dpi = self.pdf_render_dpi.clamp(72, 600);
         self.timeout_secs = self.timeout_secs.clamp(15, 600);
+        self.max_concurrency = self.max_concurrency.clamp(1, 8);
         self.default_output_dir = self
             .default_output_dir
             .filter(|p| !p.as_os_str().is_empty());

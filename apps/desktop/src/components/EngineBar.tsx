@@ -1,13 +1,18 @@
-import { ArrowLeftRight, Settings } from "lucide-react";
+import { ArrowLeftRight, History, Settings } from "lucide-react";
 
-export type AppTab = "convert" | "settings";
+export type AppTab = "convert" | "history" | "settings";
 
 interface EngineBarProps {
   activeTab: AppTab;
+  historyCount: number;
   onTabChange: (tab: AppTab) => void;
 }
 
-export function EngineBar({ activeTab, onTabChange }: EngineBarProps) {
+export function EngineBar({
+  activeTab,
+  historyCount,
+  onTabChange,
+}: EngineBarProps) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-white/90 px-4 py-3 backdrop-blur dark:border-zinc-800/90 dark:bg-zinc-950/90 sm:px-6">
       <div className="flex items-center gap-2">
@@ -18,7 +23,7 @@ export function EngineBar({ activeTab, onTabChange }: EngineBarProps) {
           Morpho
         </h1>
         <span className="rounded-md border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
-          v0.2-beta
+          v0.3-beta
         </span>
       </div>
 
@@ -35,6 +40,25 @@ export function EngineBar({ activeTab, onTabChange }: EngineBarProps) {
           <ArrowLeftRight className="h-3.5 w-3.5" />
           <span>Dönüştür</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => onTabChange("history")}
+          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+            activeTab === "history"
+              ? "bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100"
+              : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+          }`}
+        >
+          <History className="h-3.5 w-3.5" />
+          <span>Geçmiş</span>
+          {historyCount > 0 && (
+            <span className="rounded-full bg-zinc-200 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200">
+              {historyCount}
+            </span>
+          )}
+        </button>
+
         <button
           type="button"
           onClick={() => onTabChange("settings")}

@@ -1,8 +1,11 @@
 use morpho_core::config::{AppConfig, ConfigStore};
 use morpho_core::converter::{inspect_file, ConversionOptions, InspectedFile};
 use morpho_core::engines::{EngineInfo, EngineRegistry};
+use morpho_core::format::{detect_from_path, Format};
+use morpho_core::history::{HistoryEntry, HistoryStore};
 use morpho_core::paths::cleanup_stale_temp_dirs;
-use morpho_core::queue::{run_sequential_queue, JobItem, JobUpdate, QueueController};
+use morpho_core::queue::{run_parallel_queue, JobItem, JobStatus, JobUpdate, QueueController};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -13,6 +16,7 @@ struct AppState {
     engines: Mutex<EngineRegistry>,
     config_store: ConfigStore,
     config: Mutex<AppConfig>,
+    history_store: Arc<Mutex<HistoryStore>>,
     active_queue: Arc<Mutex<Option<QueueController>>>,
 }
 
@@ -66,6 +70,24 @@ fn get_config_path(state: State<'_, AppState>) -> String {
 }
 
 #[tauri::command]
+fn get_history(state: State<'_, AppState>) -> Vec<HistoryEntry> {
+    let guard = state.history_store.lock().expect("history lock");
+    guard.load()
+}
+
+#[tauri::command]
+fn remove_history_item(state: State<'_, AppState>, id: String) -> Result<Vec<HistoryEntry>, String> {
+    let guard = state.history_store.lock().expect("history lock");
+    guard.remove(&id).map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn clear_history(state: State<'_, AppState>) -> Result<(), String> {
+    let guard = state.history_store.lock().expect("history lock");
+    guard.clear().map_err(|err| err.to_string())
+}
+
+#[tauri::command]
 fn cleanup_temp() -> usize {
     cleanup_stale_temp_dirs()
 }
@@ -100,27 +122,69 @@ fn start_queue(
         ctrl
     };
 
-    let engines = state.engines.lock().expect("engines lock").clone();
+    let engines = Arc::new(state.engines.lock().expect("engines lock").clone());
     let config = state.config.lock().expect("config lock").clone();
     let default_options = ConversionOptions::from(&config);
     let timeout = Duration::from_secs(config.timeout_secs);
+    let max_concurrency = config.max_concurrency;
     let out_dir = output_dir
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .or(config.default_output_dir);
     let active_queue = Arc::clone(&state.active_queue);
+    let history_store = Arc::clone(&state.history_store);
+
+    let job_meta: HashMap<String, (PathBuf, Option<Format>, Format)> = items
+        .iter()
+        .map(|item| {
+            let src = detect_from_path(&item.input_path).ok();
+            (item.id.clone(), (item.input_path.clone(), src, item.target_format))
+        })
+        .collect();
 
     tauri::async_runtime::spawn(async move {
         let app_for_updates = app.clone();
-        run_sequential_queue(
+        run_parallel_queue(
             items,
             out_dir,
             default_options,
-            &engines,
+            engines,
             timeout,
+            max_concurrency,
             &controller,
             move |update: JobUpdate| {
+                if let JobStatus::Completed {
+                    output_path,
+                    output_files,
+                    output_count,
+                    engine_name,
+                    duration_ms,
+                    output_size_bytes,
+                    ..
+                } = &update.status
+                {
+                    if let Some((input_path, Some(source_format), target_format)) =
+                        job_meta.get(&update.job_id)
+                    {
+                        let entry = HistoryEntry::new(
+                            input_path.clone(),
+                            *source_format,
+                            *target_format,
+                            output_path.clone(),
+                            output_files.clone(),
+                            *output_count,
+                            engine_name.clone(),
+                            *duration_ms,
+                            *output_size_bytes,
+                        );
+                        if let Ok(store) = history_store.lock() {
+                            if let Ok(updated) = store.append(entry) {
+                                let _ = app_for_updates.emit("history:updated", &updated);
+                            }
+                        }
+                    }
+                }
                 let _ = app_for_updates.emit("queue:job-updated", &update);
             },
         )
@@ -174,6 +238,9 @@ pub fn run() {
             save_config,
             reset_config,
             get_config_path,
+            get_history,
+            remove_history_item,
+            clear_history,
             cleanup_temp,
             inspect_files,
             start_queue,
@@ -186,13 +253,15 @@ pub fn run() {
                 .path()
                 .app_config_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("morpho-config"));
-            let config_store = ConfigStore::new(config_dir);
+            let config_store = ConfigStore::new(config_dir.clone());
             let config = config_store.load();
+            let history_store = Arc::new(Mutex::new(HistoryStore::new(config_dir)));
 
             app.manage(AppState {
                 engines: Mutex::new(EngineRegistry::detect_all()),
                 config_store,
                 config: Mutex::new(config),
+                history_store,
                 active_queue: Arc::new(Mutex::new(None)),
             });
 

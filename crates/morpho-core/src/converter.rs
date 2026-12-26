@@ -12,6 +12,7 @@ use scraper::{Html, Node};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
@@ -257,8 +258,18 @@ pub fn resolve_route(
 pub async fn convert_file(
     req: &ConversionRequest,
     engines: &EngineRegistry,
+    timeout: Duration,
+    cancel: CancellationToken,
+) -> Result<ConversionResult, MorphoError> {
+    convert_file_with_commit_lock(req, engines, timeout, cancel, None).await
+}
+
+pub async fn convert_file_with_commit_lock(
+    req: &ConversionRequest,
+    engines: &EngineRegistry,
     #[cfg_attr(not(feature = "external-tools"), allow(unused_variables))] timeout: Duration,
     cancel: CancellationToken,
+    commit_lock: Option<Arc<Mutex<()>>>,
 ) -> Result<ConversionResult, MorphoError> {
     if cancel.is_cancelled() {
         return Err(MorphoError::Cancelled);
@@ -331,67 +342,74 @@ pub async fn convert_file(
         }
 
         let ext = req.target_format.extension();
-        let mut total_size = 0u64;
-        let mut output_files = Vec::with_capacity(rendered.len());
+        let (output_path, output_files, total_size) = {
+            let _guard = commit_lock
+                .as_ref()
+                .map(|m| m.lock().unwrap_or_else(|e| e.into_inner()));
+            let mut total_size = 0u64;
+            let mut output_files = Vec::with_capacity(rendered.len());
 
-        let output_path = if rendered.len() == 1 {
-            let src = &rendered[0];
-            let sz = non_empty_file_size(src, &route.engine_name)?;
-            let dst = resolve_output_path(&target_dir, &stem, ext, options.conflict_policy)?;
-            move_file_cross_fs(src, &dst).map_err(|source| MorphoError::Io {
-                path: dst.display().to_string(),
-                source,
-            })?;
-            total_size += sz;
-            output_files.push(dst.clone());
-            dst
-        } else {
-            let width = rendered.len().to_string().len().max(2);
-            match options.multi_page_pdf_mode {
-                MultiPagePdfMode::Subfolder => {
-                    let subfolder = resolve_output_dir_path(
-                        &target_dir,
-                        &format!("{stem}_sayfalar"),
-                        options.conflict_policy,
-                    )?;
-                    fs::create_dir_all(&subfolder).map_err(|source| MorphoError::Io {
-                        path: subfolder.display().to_string(),
-                        source,
-                    })?;
-
-                    for (idx, src) in rendered.iter().enumerate() {
-                        let sz = non_empty_file_size(src, &route.engine_name)?;
-                        let page_name = format!("sayfa_{:0width$}.{ext}", idx + 1);
-                        let dst = subfolder.join(page_name);
-                        move_file_cross_fs(src, &dst).map_err(|source| MorphoError::Io {
-                            path: dst.display().to_string(),
-                            source,
-                        })?;
-                        total_size += sz;
-                        output_files.push(dst);
-                    }
-                    subfolder
-                }
-                MultiPagePdfMode::Flat => {
-                    for (idx, src) in rendered.iter().enumerate() {
-                        let sz = non_empty_file_size(src, &route.engine_name)?;
-                        let page_stem = format!("{stem}_sayfa_{:0width$}", idx + 1);
-                        let dst = resolve_output_path(
+            let output_path = if rendered.len() == 1 {
+                let src = &rendered[0];
+                let sz = non_empty_file_size(src, &route.engine_name)?;
+                let dst = resolve_output_path(&target_dir, &stem, ext, options.conflict_policy)?;
+                move_file_cross_fs(src, &dst).map_err(|source| MorphoError::Io {
+                    path: dst.display().to_string(),
+                    source,
+                })?;
+                total_size += sz;
+                output_files.push(dst.clone());
+                dst
+            } else {
+                let width = rendered.len().to_string().len().max(2);
+                match options.multi_page_pdf_mode {
+                    MultiPagePdfMode::Subfolder => {
+                        let subfolder = resolve_output_dir_path(
                             &target_dir,
-                            &page_stem,
-                            ext,
+                            &format!("{stem}_sayfalar"),
                             options.conflict_policy,
                         )?;
-                        move_file_cross_fs(src, &dst).map_err(|source| MorphoError::Io {
-                            path: dst.display().to_string(),
+                        fs::create_dir_all(&subfolder).map_err(|source| MorphoError::Io {
+                            path: subfolder.display().to_string(),
                             source,
                         })?;
-                        total_size += sz;
-                        output_files.push(dst);
+
+                        for (idx, src) in rendered.iter().enumerate() {
+                            let sz = non_empty_file_size(src, &route.engine_name)?;
+                            let page_name = format!("sayfa_{:0width$}.{ext}", idx + 1);
+                            let dst = subfolder.join(page_name);
+                            move_file_cross_fs(src, &dst).map_err(|source| MorphoError::Io {
+                                path: dst.display().to_string(),
+                                source,
+                            })?;
+                            total_size += sz;
+                            output_files.push(dst);
+                        }
+                        subfolder
                     }
-                    output_files[0].clone()
+                    MultiPagePdfMode::Flat => {
+                        for (idx, src) in rendered.iter().enumerate() {
+                            let sz = non_empty_file_size(src, &route.engine_name)?;
+                            let page_stem = format!("{stem}_sayfa_{:0width$}", idx + 1);
+                            let dst = resolve_output_path(
+                                &target_dir,
+                                &page_stem,
+                                ext,
+                                options.conflict_policy,
+                            )?;
+                            move_file_cross_fs(src, &dst).map_err(|source| MorphoError::Io {
+                                path: dst.display().to_string(),
+                                source,
+                            })?;
+                            total_size += sz;
+                            output_files.push(dst);
+                        }
+                        output_files[0].clone()
+                    }
                 }
-            }
+            };
+
+            (output_path, output_files, total_size)
         };
 
         return Ok(ConversionResult {
@@ -524,16 +542,22 @@ pub async fn convert_file(
     }
 
     let size = non_empty_file_size(&staged_out, &route.engine_name)?;
-    let final_path = resolve_output_path(
-        &target_dir,
-        &stem,
-        req.target_format.extension(),
-        options.conflict_policy,
-    )?;
-    move_file_cross_fs(&staged_out, &final_path).map_err(|source| MorphoError::Io {
-        path: final_path.display().to_string(),
-        source,
-    })?;
+    let final_path = {
+        let _guard = commit_lock
+            .as_ref()
+            .map(|m| m.lock().unwrap_or_else(|e| e.into_inner()));
+        let dst = resolve_output_path(
+            &target_dir,
+            &stem,
+            req.target_format.extension(),
+            options.conflict_policy,
+        )?;
+        move_file_cross_fs(&staged_out, &dst).map_err(|source| MorphoError::Io {
+            path: dst.display().to_string(),
+            source,
+        })?;
+        dst
+    };
 
     Ok(ConversionResult {
         output_count: 1,

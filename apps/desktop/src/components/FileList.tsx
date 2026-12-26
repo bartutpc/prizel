@@ -245,11 +245,11 @@ export function FileList({
                   </span>
                 )}
 
-                {isRunning ? (
+                {isRunning || isQueued ? (
                   <button
                     type="button"
                     onClick={() => onCancelJob(row.id)}
-                    title="Bu işi iptal et"
+                    title={isRunning ? "Bu işi iptal et" : "Sıradaki işi iptal et"}
                     className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-500/30 bg-red-500/10 text-red-600 transition hover:bg-red-500/20 dark:text-red-300"
                   >
                     <Square className="h-3 w-3 fill-current" />

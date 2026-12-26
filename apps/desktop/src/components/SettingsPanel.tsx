@@ -299,6 +299,27 @@ export function SettingsPanel({
             />
           </div>
         </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            Eşzamanlı işlem sayısı (paralel kuyruk)
+          </label>
+          <Select<number>
+            fullWidth
+            value={config.max_concurrency}
+            onChange={(count) => onUpdate({ max_concurrency: count })}
+            options={[
+              { value: 1, label: "1 (Sıralı mod — en düşük RAM)" },
+              { value: 2, label: "2 paralel işlem" },
+              { value: 4, label: "4 paralel işlem (önerilen)" },
+              { value: 6, label: "6 paralel işlem" },
+              { value: 8, label: "8 paralel işlem" },
+            ]}
+          />
+          <p className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+            Bellek tüketimini korumak için LibreOffice aynı anda en fazla 2 paralel işlem çalıştırır.
+          </p>
+        </div>
       </section>
 
       {/* Engines & Maintenance */}

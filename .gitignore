@@ -2,5 +2,6 @@ target/
 node_modules/
 apps/desktop/dist/
 apps/desktop/src-tauri/gen/
+apps/desktop/tsconfig.tsbuildinfo
 .DS_Store
 *.log

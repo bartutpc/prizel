@@ -1,12 +1,19 @@
-use crate::converter::{convert_file, resolve_route, ConversionOptions, ConversionRequest};
+use crate::converter::{
+    convert_file_with_commit_lock, resolve_route, ConversionOptions, ConversionRequest,
+};
 use crate::engines::{EngineId, EngineRegistry};
 use crate::error::MorphoError;
 use crate::format::{detect_from_path, Format};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::{mpsc, Semaphore};
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
+
+pub const MAX_LIBREOFFICE_CONCURRENCY: usize = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobItem {
@@ -49,7 +56,7 @@ pub struct JobUpdate {
 #[derive(Clone, Default)]
 pub struct QueueController {
     cancel_all: CancellationToken,
-    active_job: Arc<Mutex<Option<(String, CancellationToken)>>>,
+    job_tokens: Arc<Mutex<HashMap<String, CancellationToken>>>,
 }
 
 impl QueueController {
@@ -57,20 +64,28 @@ impl QueueController {
         Self::default()
     }
 
+    pub fn register_job(&self, job_id: &str) -> CancellationToken {
+        let mut guard = self.job_tokens.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = guard.get(job_id) {
+            return existing.clone();
+        }
+        let token = self.cancel_all.child_token();
+        guard.insert(job_id.to_string(), token.clone());
+        token
+    }
+
     pub fn cancel_job(&self, job_id: &str) {
-        if let Ok(guard) = self.active_job.lock() {
-            if let Some((active_id, token)) = guard.as_ref() {
-                if active_id == job_id {
-                    token.cancel();
-                }
+        if let Ok(guard) = self.job_tokens.lock() {
+            if let Some(token) = guard.get(job_id) {
+                token.cancel();
             }
         }
     }
 
     pub fn cancel_all(&self) {
         self.cancel_all.cancel();
-        if let Ok(guard) = self.active_job.lock() {
-            if let Some((_, token)) = guard.as_ref() {
+        if let Ok(guard) = self.job_tokens.lock() {
+            for token in guard.values() {
                 token.cancel();
             }
         }
@@ -80,19 +95,178 @@ impl QueueController {
         self.cancel_all.is_cancelled()
     }
 
-    fn begin_job(&self, job_id: &str) -> CancellationToken {
-        let token = self.cancel_all.child_token();
-        if let Ok(mut guard) = self.active_job.lock() {
-            *guard = Some((job_id.to_string(), token.clone()));
+    fn finish_job(&self, job_id: &str) {
+        if let Ok(mut guard) = self.job_tokens.lock() {
+            guard.remove(job_id);
         }
-        token
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn run_parallel_queue<F>(
+    items: Vec<JobItem>,
+    output_dir: Option<PathBuf>,
+    default_options: ConversionOptions,
+    engines: Arc<EngineRegistry>,
+    timeout: Duration,
+    max_concurrency: usize,
+    controller: &QueueController,
+    mut on_update: F,
+) where
+    F: FnMut(JobUpdate),
+{
+    let limit = max_concurrency.clamp(1, 8);
+    let global_sem = Arc::new(Semaphore::new(limit));
+    let lo_sem = Arc::new(Semaphore::new(limit.min(MAX_LIBREOFFICE_CONCURRENCY)));
+    let commit_lock = Arc::new(Mutex::new(()));
+
+    let (tx, mut rx) = mpsc::unbounded_channel::<JobUpdate>();
+    let mut join_set = JoinSet::new();
+
+    for item in items {
+        let job_token = controller.register_job(&item.id);
+        let controller_clone = controller.clone();
+        let tx = tx.clone();
+        let engines = Arc::clone(&engines);
+        let global_sem = Arc::clone(&global_sem);
+        let lo_sem = Arc::clone(&lo_sem);
+        let commit_lock = Arc::clone(&commit_lock);
+        let out_dir = output_dir.clone();
+        let def_opts = default_options.clone();
+
+        join_set.spawn(async move {
+            let job_id = item.id;
+
+            if job_token.is_cancelled() {
+                controller_clone.finish_job(&job_id);
+                let _ = tx.send(JobUpdate {
+                    job_id,
+                    status: JobStatus::Cancelled,
+                });
+                return;
+            }
+
+            let source = match detect_from_path(&item.input_path) {
+                Ok(fmt) => fmt,
+                Err(err) => {
+                    controller_clone.finish_job(&job_id);
+                    let _ = tx.send(JobUpdate {
+                        job_id,
+                        status: JobStatus::Failed {
+                            error: err.to_string(),
+                        },
+                    });
+                    return;
+                }
+            };
+
+            let route = match resolve_route(source, item.target_format, &engines) {
+                Ok(r) => r,
+                Err(err) => {
+                    controller_clone.finish_job(&job_id);
+                    let _ = tx.send(JobUpdate {
+                        job_id,
+                        status: JobStatus::Failed {
+                            error: err.to_string(),
+                        },
+                    });
+                    return;
+                }
+            };
+
+            // Fixed lock acquisition order: global_sem -> lo_sem (prevents deadlocks).
+            let global_permit = tokio::select! {
+                res = Arc::clone(&global_sem).acquire_owned() => match res {
+                    Ok(permit) => permit,
+                    Err(_) => {
+                        controller_clone.finish_job(&job_id);
+                        let _ = tx.send(JobUpdate { job_id, status: JobStatus::Cancelled });
+                        return;
+                    }
+                },
+                () = job_token.cancelled() => {
+                    controller_clone.finish_job(&job_id);
+                    let _ = tx.send(JobUpdate { job_id, status: JobStatus::Cancelled });
+                    return;
+                }
+            };
+
+            let lo_permit = if route.engine == EngineId::LibreOffice {
+                let p = tokio::select! {
+                    res = Arc::clone(&lo_sem).acquire_owned() => match res {
+                        Ok(permit) => permit,
+                        Err(_) => {
+                            drop(global_permit);
+                            controller_clone.finish_job(&job_id);
+                            let _ = tx.send(JobUpdate { job_id, status: JobStatus::Cancelled });
+                            return;
+                        }
+                    },
+                    () = job_token.cancelled() => {
+                        drop(global_permit);
+                        controller_clone.finish_job(&job_id);
+                        let _ = tx.send(JobUpdate { job_id, status: JobStatus::Cancelled });
+                        return;
+                    }
+                };
+                Some(p)
+            } else {
+                None
+            };
+
+            let _ = tx.send(JobUpdate {
+                job_id: job_id.clone(),
+                status: JobStatus::Running {
+                    engine: route.engine,
+                    engine_name: route.engine_name.clone(),
+                },
+            });
+
+            let req = ConversionRequest {
+                input_path: item.input_path,
+                target_format: item.target_format,
+                output_dir: out_dir,
+                options: item.options.unwrap_or(def_opts),
+            };
+
+            let status = match convert_file_with_commit_lock(
+                &req,
+                &engines,
+                timeout,
+                job_token,
+                Some(commit_lock),
+            )
+            .await
+            {
+                Ok(res) => JobStatus::Completed {
+                    output_path: res.output_path,
+                    output_files: res.output_files,
+                    output_count: res.output_count,
+                    engine: res.engine,
+                    engine_name: res.engine_name,
+                    duration_ms: res.duration_ms,
+                    output_size_bytes: res.output_size_bytes,
+                },
+                Err(MorphoError::Cancelled) => JobStatus::Cancelled,
+                Err(err) => JobStatus::Failed {
+                    error: err.to_string(),
+                },
+            };
+
+            drop(lo_permit);
+            drop(global_permit);
+            controller_clone.finish_job(&job_id);
+            let _ = tx.send(JobUpdate { job_id, status });
+        });
     }
 
-    fn finish_job(&self) {
-        if let Ok(mut guard) = self.active_job.lock() {
-            *guard = None;
-        }
+    drop(tx);
+
+    while let Some(update) = rx.recv().await {
+        on_update(update);
     }
+
+    while join_set.join_next().await.is_some() {}
 }
 
 pub async fn run_sequential_queue<F>(
@@ -102,81 +276,19 @@ pub async fn run_sequential_queue<F>(
     engines: &EngineRegistry,
     timeout: Duration,
     controller: &QueueController,
-    mut on_update: F,
+    on_update: F,
 ) where
     F: FnMut(JobUpdate),
 {
-    for item in items {
-        if controller.is_all_cancelled() {
-            on_update(JobUpdate {
-                job_id: item.id,
-                status: JobStatus::Cancelled,
-            });
-            continue;
-        }
-
-        let source = match detect_from_path(&item.input_path) {
-            Ok(fmt) => fmt,
-            Err(err) => {
-                on_update(JobUpdate {
-                    job_id: item.id,
-                    status: JobStatus::Failed {
-                        error: err.to_string(),
-                    },
-                });
-                continue;
-            }
-        };
-
-        let route = match resolve_route(source, item.target_format, engines) {
-            Ok(r) => r,
-            Err(err) => {
-                on_update(JobUpdate {
-                    job_id: item.id,
-                    status: JobStatus::Failed {
-                        error: err.to_string(),
-                    },
-                });
-                continue;
-            }
-        };
-
-        let job_token = controller.begin_job(&item.id);
-        on_update(JobUpdate {
-            job_id: item.id.clone(),
-            status: JobStatus::Running {
-                engine: route.engine,
-                engine_name: route.engine_name.clone(),
-            },
-        });
-
-        let req = ConversionRequest {
-            input_path: item.input_path,
-            target_format: item.target_format,
-            output_dir: output_dir.clone(),
-            options: item.options.unwrap_or_else(|| default_options.clone()),
-        };
-
-        let status = match convert_file(&req, engines, timeout, job_token).await {
-            Ok(res) => JobStatus::Completed {
-                output_path: res.output_path,
-                output_files: res.output_files,
-                output_count: res.output_count,
-                engine: res.engine,
-                engine_name: res.engine_name,
-                duration_ms: res.duration_ms,
-                output_size_bytes: res.output_size_bytes,
-            },
-            Err(MorphoError::Cancelled) => JobStatus::Cancelled,
-            Err(err) => JobStatus::Failed {
-                error: err.to_string(),
-            },
-        };
-
-        controller.finish_job();
-        on_update(JobUpdate {
-            job_id: item.id,
-            status,
-        });
-    }
+    run_parallel_queue(
+        items,
+        output_dir,
+        default_options,
+        Arc::new(engines.clone()),
+        timeout,
+        1,
+        controller,
+        on_update,
+    )
+    .await;
 }

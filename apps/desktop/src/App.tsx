@@ -8,24 +8,30 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BulkTargetBar } from "./components/BulkTargetBar";
 import { DropZone } from "./components/DropZone";
 import { EngineBar, type AppTab } from "./components/EngineBar";
 import { FileList, type QueueRow } from "./components/FileList";
+import { HistoryPanel } from "./components/HistoryPanel";
 import { SettingsPanel } from "./components/SettingsPanel";
 import {
   cancelAll,
   cancelJob,
   cleanupTemp,
+  clearHistory,
   getConfig,
   getConfigPath,
   getEngines,
+  getHistory,
   inspectFiles,
+  onHistoryUpdated,
   onJobUpdated,
   onNativeFileDrop,
   onQueueFinished,
   pickFiles,
   pickOutputDir,
   refreshEngines,
+  removeHistoryItem,
   resetConfig,
   revealFile,
   saveConfig,
@@ -33,6 +39,8 @@ import {
   type AppConfig,
   type EngineInfo,
   type Format,
+  type FormatCategory,
+  type HistoryEntry,
   type JobItemInput,
   type ThemeMode,
 } from "./lib/tauri";
@@ -45,6 +53,7 @@ const DEFAULT_CONFIG: AppConfig = {
   pdf_render_dpi: 150,
   multi_page_pdf_mode: "subfolder",
   timeout_secs: 120,
+  max_concurrency: 4,
 };
 
 function applyThemeClass(theme: ThemeMode) {
@@ -64,6 +73,7 @@ export default function App() {
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
   const [configPath, setConfigPath] = useState("");
   const [savedNotice, setSavedNotice] = useState(false);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [refreshingEngines, setRefreshingEngines] = useState(false);
   const [rows, setRows] = useState<QueueRow[]>([]);
@@ -154,6 +164,10 @@ export default function App() {
       if (active) setConfigPath(path);
     });
 
+    void getHistory().then((entries) => {
+      if (active) setHistory(entries);
+    });
+
     void onNativeFileDrop({
       onDragChange: (isOver) => {
         if (active) setDragging(isOver);
@@ -173,6 +187,13 @@ export default function App() {
           row.id === update.job_id ? { ...row, status: update.status } : row,
         ),
       );
+    }).then((unlisten) => {
+      if (active) cleanups.push(unlisten);
+      else unlisten();
+    });
+
+    void onHistoryUpdated((entries) => {
+      if (active) setHistory(entries);
     }).then((unlisten) => {
       if (active) cleanups.push(unlisten);
       else unlisten();
@@ -249,6 +270,43 @@ export default function App() {
     }
   };
 
+  const handleApplyCategoryTarget = (category: FormatCategory, target: Format) => {
+    setRows((prev) =>
+      prev.map((row) => {
+        if (row.category !== category || row.sourceFormat === target) {
+          return row;
+        }
+        const supported = row.targets.some(
+          (t) => t.format === target && t.available,
+        );
+        if (!supported) return row;
+        return {
+          ...row,
+          targetFormat: target,
+          status: { state: "idle" },
+        };
+      }),
+    );
+  };
+
+  const handleRemoveHistory = async (id: string) => {
+    try {
+      const updated = await removeHistoryItem(id);
+      setHistory(updated);
+    } catch (err) {
+      setWarnings([`Geçmiş kaydı silinemedi: ${String(err)}`]);
+    }
+  };
+
+  const handleClearHistory = async () => {
+    try {
+      await clearHistory();
+      setHistory([]);
+    } catch (err) {
+      setWarnings([`Geçmiş temizlenemedi: ${String(err)}`]);
+    }
+  };
+
   const handlePickFiles = async () => {
     const selected = await pickFiles();
     await addPaths(selected);
@@ -319,7 +377,11 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
-      <EngineBar activeTab={activeTab} onTabChange={setActiveTab} />
+      <EngineBar
+        activeTab={activeTab}
+        historyCount={history.length}
+        onTabChange={setActiveTab}
+      />
 
       <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 py-5 sm:px-6">
         {warnings.length > 0 && (
@@ -342,13 +404,19 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === "convert" ? (
+        {activeTab === "convert" && (
           <>
             <DropZone
               compact={rows.length > 0}
               dragging={dragging}
               disabled={queueRunning}
               onPickFiles={() => void handlePickFiles()}
+            />
+
+            <BulkTargetBar
+              rows={rows}
+              queueRunning={queueRunning}
+              onApplyCategory={handleApplyCategoryTarget}
             />
 
             <FileList
@@ -396,7 +464,20 @@ export default function App() {
               }}
             />
           </>
-        ) : (
+        )}
+
+        {activeTab === "history" && (
+          <HistoryPanel
+            entries={history}
+            onReveal={(path) => {
+              void revealFile(path).catch((err) => setWarnings([String(err)]));
+            }}
+            onRemove={(id) => void handleRemoveHistory(id)}
+            onClear={() => void handleClearHistory()}
+          />
+        )}
+
+        {activeTab === "settings" && (
           <SettingsPanel
             config={config}
             configPath={configPath}

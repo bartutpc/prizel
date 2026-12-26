@@ -4,12 +4,17 @@ use morpho_core::converter::{convert_file, targets_for, ConversionOptions, Conve
 use morpho_core::engines::{EngineId, EngineRegistry};
 use morpho_core::error::MorphoError;
 use morpho_core::format::{detect_from_path, Format};
+use morpho_core::history::{HistoryEntry, HistoryStore, MAX_HISTORY_ENTRIES};
 use morpho_core::paths::{
     cleanup_stale_temp_dirs_in, resolve_unique_output_path, TempJobDir,
 };
-use morpho_core::queue::{run_sequential_queue, JobItem, JobStatus, QueueController};
+use morpho_core::queue::{
+    run_parallel_queue, run_sequential_queue, JobItem, JobStatus, QueueController,
+};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -275,14 +280,170 @@ fn test_config_store_roundtrip_and_sanitization() {
         pdf_render_dpi: 10,
         multi_page_pdf_mode: MultiPagePdfMode::Flat,
         timeout_secs: 9999,
+        max_concurrency: 99,
     };
     let saved = store.save(&custom).expect("save config");
     assert_eq!(saved.jpeg_quality, 100);
     assert_eq!(saved.pdf_render_dpi, 72);
     assert_eq!(saved.timeout_secs, 600);
+    assert_eq!(saved.max_concurrency, 8);
 
     let loaded = store.load();
     assert_eq!(loaded, saved);
+}
+
+#[test]
+fn test_config_backwards_compat_without_max_concurrency() {
+    let dir = TestDir::new();
+    let legacy_json = r#"{
+        "theme": "light",
+        "default_output_dir": null,
+        "conflict_policy": "rename",
+        "jpeg_quality": 90,
+        "pdf_render_dpi": 200,
+        "multi_page_pdf_mode": "subfolder",
+        "timeout_secs": 120
+    }"#;
+    fs::write(dir.path().join("config.json"), legacy_json).unwrap();
+    let store = ConfigStore::new(dir.path().to_path_buf());
+    let loaded = store.load();
+    assert_eq!(loaded.theme, ThemeMode::Light);
+    assert_eq!(loaded.jpeg_quality, 90);
+    assert_eq!(loaded.max_concurrency, 4);
+}
+
+#[test]
+fn test_history_store_append_remove_cap_and_corrupt_fallback() {
+    let dir = TestDir::new();
+    let store = HistoryStore::new(dir.path().to_path_buf());
+
+    // Corrupt JSON falls back safely to empty list
+    fs::write(store.file_path(), b"{invalid json").unwrap();
+    assert!(store.load().is_empty());
+
+    // Insert 205 entries; newest stays first and total is capped at MAX_HISTORY_ENTRIES
+    let mut last_id = String::new();
+    for idx in 0..(MAX_HISTORY_ENTRIES + 5) {
+        let entry = HistoryEntry::new(
+            dir.path().join(format!("doc_{idx}.md")),
+            Format::Markdown,
+            Format::Html,
+            dir.path().join(format!("doc_{idx}.html")),
+            vec![dir.path().join(format!("doc_{idx}.html"))],
+            1,
+            "Yerleşik Rust".to_string(),
+            12,
+            100,
+        );
+        last_id = entry.id.clone();
+        store.append(entry).unwrap();
+    }
+
+    let entries = store.load();
+    assert_eq!(entries.len(), MAX_HISTORY_ENTRIES);
+    assert_eq!(entries[0].id, last_id);
+    assert_eq!(entries[0].input_name, format!("doc_{}.md", MAX_HISTORY_ENTRIES + 4));
+
+    // Remove newest entry
+    let after_remove = store.remove(&last_id).unwrap();
+    assert_eq!(after_remove.len(), MAX_HISTORY_ENTRIES - 1);
+    assert!(after_remove.iter().all(|e| e.id != last_id));
+
+    // Clear all
+    store.clear().unwrap();
+    assert!(store.load().is_empty());
+}
+
+#[tokio::test]
+async fn test_parallel_queue_avoids_filename_collisions() {
+    let dir = TestDir::new();
+    let out_dir = dir.path().join("out");
+    fs::create_dir_all(&out_dir).unwrap();
+
+    let mut items = Vec::new();
+    for idx in 0..4 {
+        let sub = dir.path().join(format!("src_{idx}"));
+        fs::create_dir_all(&sub).unwrap();
+        let md = sub.join("rapor.md");
+        fs::write(&md, format!("# Rapor {idx}\n\nİçerik ğĞşŞıİöÖüÜçÇ\n")).unwrap();
+        items.push(JobItem {
+            id: format!("job-{idx}"),
+            input_path: md,
+            target_format: Format::Html,
+            options: None,
+        });
+    }
+
+    let engines = Arc::new(EngineRegistry::native_only());
+    let controller = QueueController::new();
+    let mut completed_paths = Vec::new();
+
+    run_parallel_queue(
+        items,
+        Some(out_dir.clone()),
+        ConversionOptions::default(),
+        engines,
+        Duration::from_secs(30),
+        4,
+        &controller,
+        |update| {
+            if let JobStatus::Completed { output_path, .. } = update.status {
+                completed_paths.push(output_path);
+            }
+        },
+    )
+    .await;
+
+    assert_eq!(completed_paths.len(), 4);
+    let unique: HashSet<PathBuf> = completed_paths.into_iter().collect();
+    assert_eq!(unique.len(), 4, "4 paralel işin çıktıları çakışmamalı");
+    assert!(out_dir.join("rapor.html").exists());
+    assert!(out_dir.join("rapor_1.html").exists());
+    assert!(out_dir.join("rapor_2.html").exists());
+    assert!(out_dir.join("rapor_3.html").exists());
+}
+
+#[tokio::test]
+async fn test_parallel_queue_individual_job_cancellation() {
+    let dir = TestDir::new();
+    let mut items = Vec::new();
+    for idx in 0..3 {
+        let md = dir.path().join(format!("file_{idx}.md"));
+        fs::write(&md, TURKISH_SAMPLE_MD).unwrap();
+        items.push(JobItem {
+            id: format!("j-{idx}"),
+            input_path: md,
+            target_format: Format::Html,
+            options: None,
+        });
+    }
+
+    let engines = Arc::new(EngineRegistry::native_only());
+    let controller = QueueController::new();
+    // Pre-register and cancel only j-1
+    controller.register_job("j-1").cancel();
+
+    let mut cancelled = Vec::new();
+    let mut completed = Vec::new();
+
+    run_parallel_queue(
+        items,
+        Some(dir.path().to_path_buf()),
+        ConversionOptions::default(),
+        engines,
+        Duration::from_secs(30),
+        3,
+        &controller,
+        |update| match update.status {
+            JobStatus::Cancelled => cancelled.push(update.job_id),
+            JobStatus::Completed { .. } => completed.push(update.job_id),
+            _ => {}
+        },
+    )
+    .await;
+
+    assert_eq!(cancelled, vec!["j-1".to_string()]);
+    assert_eq!(completed.len(), 2);
 }
 
 #[tokio::test]

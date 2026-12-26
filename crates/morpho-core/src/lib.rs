@@ -4,6 +4,7 @@ pub mod converter;
 pub mod engines;
 pub mod error;
 pub mod format;
+pub mod history;
 pub mod image_conv;
 pub mod paths;
 #[cfg(feature = "external-tools")]
