@@ -129,7 +129,7 @@ export function HistoryPanel({
           {filtered.map((entry) => (
             <li
               key={entry.id}
-              className="rounded-xl border border-zinc-200 bg-white px-3.5 py-3 shadow-xs transition hover:border-zinc-300 dark:border-zinc-800/90 dark:bg-zinc-900/70 dark:shadow-none dark:hover:border-zinc-700/90"
+              className="rounded-xl border border-zinc-200/90 bg-white px-3.5 py-3 transition hover:border-zinc-300 dark:border-zinc-800/80 dark:bg-[#111114] dark:hover:border-zinc-700/90"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex min-w-0 flex-1 items-center gap-3">

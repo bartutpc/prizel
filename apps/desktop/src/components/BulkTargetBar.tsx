@@ -45,9 +45,9 @@ export function BulkTargetBar({
   if (docOptions.length === 0 && imgOptions.length === 0) return null;
 
   return (
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-xs shadow-xs dark:border-zinc-800/90 dark:bg-zinc-900/60 dark:shadow-none">
-      <span className="font-medium text-zinc-600 dark:text-zinc-400">
-        Toplu hedef ({rows.length} dosya)
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-zinc-200/90 bg-white px-3.5 py-2.5 text-xs dark:border-zinc-800/80 dark:bg-[#111114]">
+      <span className="font-medium text-zinc-500 dark:text-zinc-400">
+        Toplu hedef · {rows.length} dosya
       </span>
 
       <div className="flex flex-wrap items-center gap-3">

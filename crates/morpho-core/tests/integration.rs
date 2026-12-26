@@ -446,6 +446,23 @@ async fn test_parallel_queue_individual_job_cancellation() {
     assert_eq!(completed.len(), 2);
 }
 
+#[test]
+fn test_thumbnail_data_url_generation() {
+    let dir = TestDir::new();
+    let png_path = dir.path().join("thumb.png");
+    let tiff_path = dir.path().join("thumb.tiff");
+    let sample = make_rgba_sample(160, 100);
+    sample.save_with_format(&png_path, ImageFormat::Png).unwrap();
+    sample.save_with_format(&tiff_path, ImageFormat::Tiff).unwrap();
+
+    for path in [&png_path, &tiff_path] {
+        let data_url = morpho_core::image_conv::generate_thumbnail_data_url(path, 96)
+            .expect("thumbnail üretilmeli");
+        assert!(data_url.starts_with("data:image/png;base64,"));
+        assert!(data_url.len() > 64);
+    }
+}
+
 #[tokio::test]
 async fn test_transparent_png_to_jpg_and_large_png_to_ico() {
     let dir = TestDir::new();

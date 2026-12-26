@@ -93,6 +93,16 @@ fn cleanup_temp() -> usize {
 }
 
 #[tauri::command]
+async fn get_image_thumbnail(path: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        morpho_core::image_conv::generate_thumbnail_data_url(std::path::Path::new(&path), 96)
+    })
+    .await
+    .map_err(|err| err.to_string())?
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
 fn inspect_files(paths: Vec<String>, state: State<'_, AppState>) -> Vec<InspectedFile> {
     let engines = state.engines.lock().expect("engines lock").clone();
     paths
@@ -242,6 +252,7 @@ pub fn run() {
             remove_history_item,
             clear_history,
             cleanup_temp,
+            get_image_thumbnail,
             inspect_files,
             start_queue,
             cancel_job,

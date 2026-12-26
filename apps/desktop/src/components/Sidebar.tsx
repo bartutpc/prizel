@@ -1,0 +1,193 @@
+import {
+  ArrowLeftRight,
+  History,
+  Monitor,
+  Moon,
+  Settings,
+  Sun,
+} from "lucide-react";
+import type { ThemeMode } from "../lib/tauri";
+
+export type AppTab = "convert" | "history" | "settings";
+
+interface SidebarProps {
+  activeTab: AppTab;
+  queueCount: number;
+  historyCount: number;
+  theme: ThemeMode;
+  onTabChange: (tab: AppTab) => void;
+  onCycleTheme: () => void;
+}
+
+const THEME_META: Record<ThemeMode, { label: string; icon: typeof Moon }> = {
+  dark: { label: "Koyu tema", icon: Moon },
+  light: { label: "Açık tema", icon: Sun },
+  system: { label: "Sistem teması", icon: Monitor },
+};
+
+const NAV_ITEMS: Array<{ id: AppTab; label: string; icon: typeof ArrowLeftRight }> = [
+  { id: "convert", label: "Dönüştür", icon: ArrowLeftRight },
+  { id: "history", label: "Geçmiş", icon: History },
+  { id: "settings", label: "Ayarlar", icon: Settings },
+];
+
+export function Sidebar({
+  activeTab,
+  queueCount,
+  historyCount,
+  theme,
+  onTabChange,
+  onCycleTheme,
+}: SidebarProps) {
+  const themeMeta = THEME_META[theme];
+  const ThemeIcon = themeMeta.icon;
+
+  const badgeFor = (id: AppTab): number => {
+    if (id === "convert") return queueCount;
+    if (id === "history") return historyCount;
+    return 0;
+  };
+
+  return (
+    <>
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden w-56 shrink-0 flex-col border-r border-zinc-200/90 bg-white px-3 py-4 dark:border-zinc-800/80 dark:bg-[#0d0d10] md:flex">
+        <div className="mb-6 flex items-center gap-2.5 px-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-indigo-700 shadow-sm shadow-indigo-500/20">
+            <div className="h-2.5 w-2.5 rotate-45 rounded-[2px] border-2 border-white" />
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+              Morpho
+            </span>
+            <span className="font-mono text-[10px] font-medium text-zinc-400 dark:text-zinc-500">
+              v0.3.1
+            </span>
+          </div>
+        </div>
+
+        <nav className="flex flex-1 flex-col gap-1">
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            const active = activeTab === id;
+            const badge = badgeFor(id);
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onTabChange(id)}
+                className={`group relative flex items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium transition ${
+                  active
+                    ? "bg-zinc-100 text-zinc-950 dark:bg-zinc-800/80 dark:text-zinc-50"
+                    : "text-zinc-600 hover:bg-zinc-100/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/40 dark:hover:text-zinc-200"
+                }`}
+              >
+                {active && (
+                  <span className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-indigo-500" />
+                )}
+                <span className="flex items-center gap-2.5">
+                  <Icon
+                    className={`h-4 w-4 ${
+                      active
+                        ? "text-indigo-600 dark:text-indigo-400"
+                        : "text-zinc-400 group-hover:text-zinc-600 dark:text-zinc-500 dark:group-hover:text-zinc-300"
+                    }`}
+                  />
+                  <span>{label}</span>
+                </span>
+                {badge > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none ${
+                      active
+                        ? "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
+                        : "bg-zinc-200/80 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+                    }`}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="mt-4 space-y-2.5 border-t border-zinc-200/80 pt-3.5 dark:border-zinc-800/80">
+          <div className="space-y-1.5 px-2 text-[11px] text-zinc-500 dark:text-zinc-500">
+            <div className="flex items-center justify-between">
+              <span>Dosya ekle</span>
+              <kbd className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+                Ctrl+O
+              </kbd>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>Dönüştür</span>
+              <kbd className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+                Ctrl+↵
+              </kbd>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onCycleTheme}
+            title="Temayı değiştir (Koyu / Açık / Sistem)"
+            className="flex w-full items-center justify-between rounded-lg border border-zinc-200/90 bg-zinc-50 px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
+          >
+            <span className="flex items-center gap-2">
+              <ThemeIcon className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
+              <span>{themeMeta.label}</span>
+            </span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile / Narrow Top Header */}
+      <header className="flex items-center justify-between border-b border-zinc-200/90 bg-white px-4 py-2.5 dark:border-zinc-800/80 dark:bg-[#0d0d10] md:hidden">
+        <div className="flex items-center gap-2">
+          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-gradient-to-br from-indigo-500 to-indigo-700">
+            <div className="h-2 w-2 rotate-45 rounded-[1px] border-2 border-white" />
+          </div>
+          <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            Morpho
+          </span>
+          <span className="font-mono text-[10px] text-zinc-400">v0.3.1</span>
+        </div>
+        <button
+          type="button"
+          onClick={onCycleTheme}
+          title={themeMeta.label}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+        >
+          <ThemeIcon className="h-3.5 w-3.5" />
+        </button>
+      </header>
+
+      {/* Mobile / Narrow Bottom Nav Bar */}
+      <nav className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-zinc-200/90 bg-white/95 px-2 py-1.5 backdrop-blur dark:border-zinc-800/80 dark:bg-[#0d0d10]/95 md:hidden">
+        {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+          const active = activeTab === id;
+          const badge = badgeFor(id);
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onTabChange(id)}
+              className={`relative flex flex-1 flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] font-medium transition ${
+                active
+                  ? "text-indigo-600 dark:text-indigo-400"
+                  : "text-zinc-500 dark:text-zinc-400"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{label}</span>
+              {badge > 0 && (
+                <span className="absolute right-4 top-0.5 rounded-full bg-indigo-500 px-1 font-mono text-[9px] font-semibold leading-tight text-white">
+                  {badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+    </>
+  );
+}

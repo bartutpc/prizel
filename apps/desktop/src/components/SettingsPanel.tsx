@@ -101,7 +101,7 @@ export function SettingsPanel({
       </div>
 
       {/* Appearance */}
-      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/60 dark:shadow-none">
+      <section className="rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
         <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
           Görünüm
         </h3>
@@ -132,7 +132,7 @@ export function SettingsPanel({
       </section>
 
       {/* Output & Files */}
-      <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/60 dark:shadow-none">
+      <section className="space-y-4 rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
         <div>
           <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Çıktı &amp; Dosya Yönetimi
@@ -232,7 +232,7 @@ export function SettingsPanel({
       </section>
 
       {/* Conversion Defaults */}
-      <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/60 dark:shadow-none">
+      <section className="space-y-4 rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
         <div>
           <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Dönüştürme Varsayılanları
@@ -323,7 +323,7 @@ export function SettingsPanel({
       </section>
 
       {/* Engines & Maintenance */}
-      <section className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/60 dark:shadow-none">
+      <section className="space-y-3 rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">

@@ -1,13 +1,32 @@
 use crate::engines::EngineId;
 use crate::error::MorphoError;
 use crate::format::Format;
+use base64::Engine as _;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::metadata::Orientation;
 use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageFormat, ImageReader, Rgb, RgbImage};
 use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::{BufWriter, Cursor, Write};
 use std::path::Path;
+
+/// Generates a compact PNG data URL thumbnail preserving transparency and EXIF orientation.
+pub fn generate_thumbnail_data_url(path: &Path, max_dim: u32) -> Result<String, MorphoError> {
+    let img = load_image_with_exif(path)?;
+    let size = max_dim.clamp(16, 256);
+    let thumb = img.thumbnail(size, size);
+    let mut buf = Vec::new();
+    thumb
+        .write_to(&mut Cursor::new(&mut buf), ImageFormat::Png)
+        .map_err(|err| MorphoError::ConversionFailed {
+            engine: EngineId::NativeRust.display_name().to_string(),
+            detail: format!("Önizleme üretilemedi: {err}"),
+        })?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&buf)
+    ))
+}
 
 pub fn load_image_with_exif(path: &Path) -> Result<DynamicImage, MorphoError> {
     let reader = ImageReader::open(path)

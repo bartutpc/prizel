@@ -1,19 +1,18 @@
-import {
-  AlertTriangle,
-  Folder,
-  Play,
-  RotateCcw,
-  Square,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Folder, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BulkTargetBar } from "./components/BulkTargetBar";
+import { DragOverlay } from "./components/DragOverlay";
 import { DropZone } from "./components/DropZone";
-import { EngineBar, type AppTab } from "./components/EngineBar";
 import { FileList, type QueueRow } from "./components/FileList";
 import { HistoryPanel } from "./components/HistoryPanel";
+import { QueueProgressBar } from "./components/QueueProgressBar";
+import { Sidebar, type AppTab } from "./components/Sidebar";
 import { SettingsPanel } from "./components/SettingsPanel";
+import {
+  ToastContainer,
+  type ToastItem,
+  type ToastKind,
+} from "./components/ToastContainer";
 import {
   cancelAll,
   cancelJob,
@@ -23,6 +22,7 @@ import {
   getConfigPath,
   getEngines,
   getHistory,
+  getImageThumbnail,
   inspectFiles,
   onHistoryUpdated,
   onJobUpdated,
@@ -56,6 +56,8 @@ const DEFAULT_CONFIG: AppConfig = {
   max_concurrency: 4,
 };
 
+const THEME_CYCLE: ThemeMode[] = ["dark", "light", "system"];
+
 function applyThemeClass(theme: ThemeMode) {
   const root = document.documentElement;
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -68,6 +70,16 @@ function pickDefaultTarget(targets: QueueRow["targets"]): Format | null {
   return firstAvailable ? firstAvailable.format : null;
 }
 
+function isRowRunnable(row: QueueRow): boolean {
+  return (
+    row.targetFormat !== null &&
+    row.targets.some((t) => t.format === row.targetFormat && t.available) &&
+    (row.status.state === "idle" ||
+      row.status.state === "failed" ||
+      row.status.state === "cancelled")
+  );
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>("convert");
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
@@ -77,12 +89,45 @@ export default function App() {
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [refreshingEngines, setRefreshingEngines] = useState(false);
   const [rows, setRows] = useState<QueueRow[]>([]);
-  const [warnings, setWarnings] = useState<string[]>([]);
+  const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const [outputDir, setOutputDir] = useState<string | null>(null);
   const [queueRunning, setQueueRunning] = useState(false);
+
   const rowCounter = useRef(0);
+  const toastCounter = useRef(0);
+  const toastTimers = useRef<Map<string, number>>(new Map());
   const savedTimer = useRef<number | null>(null);
+  const thumbRequested = useRef<Set<string>>(new Set());
+  const activeRunIds = useRef<Set<string>>(new Set());
+  const rowsRef = useRef<QueueRow[]>([]);
+  const queueRunningRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  rowsRef.current = rows;
+  queueRunningRef.current = queueRunning;
+
+  const dismissToast = useCallback((id: string) => {
+    const timer = toastTimers.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      toastTimers.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (kind: ToastKind, title: string, detail?: string) => {
+      toastCounter.current += 1;
+      const id = `toast-${toastCounter.current}`;
+      setToasts((prev) => [...prev.slice(-3), { id, kind, title, detail }]);
+      const duration = kind === "error" || kind === "warning" ? 5000 : 3500;
+      const timer = window.setTimeout(() => dismissToast(id), duration);
+      toastTimers.current.set(id, timer);
+    },
+    [dismissToast],
+  );
 
   const flashSaved = useCallback(() => {
     setSavedNotice(true);
@@ -92,48 +137,150 @@ export default function App() {
     savedTimer.current = window.setTimeout(() => setSavedNotice(false), 1800);
   }, []);
 
-  const addPaths = useCallback(async (paths: string[]) => {
-    if (paths.length === 0) return;
-    const inspected = await inspectFiles(paths);
-    const nextWarnings: string[] = [];
-    const nextRows: QueueRow[] = [];
+  const loadThumbnail = useCallback((path: string) => {
+    if (thumbRequested.current.has(path)) return;
+    thumbRequested.current.add(path);
+    void getImageThumbnail(path)
+      .then((dataUrl) => {
+        if (!mountedRef.current) return;
+        setThumbnails((prev) => ({ ...prev, [path]: dataUrl }));
+      })
+      .catch(() => {
+        // Fallback icon remains visible if thumbnail fails
+      });
+  }, []);
 
-    for (const file of inspected) {
-      if (file.error || !file.format || !file.format_label || !file.category) {
-        nextWarnings.push(
-          `${file.file_name}: ${file.error ?? "Desteklenmeyen dosya"}`,
-        );
-        continue;
+  const addPaths = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) return;
+      const inspected = await inspectFiles(paths);
+      const nextRows: QueueRow[] = [];
+      const unsupported: string[] = [];
+
+      for (const file of inspected) {
+        if (file.error || !file.format || !file.format_label || !file.category) {
+          unsupported.push(`${file.file_name}: ${file.error ?? "Desteklenmeyen dosya"}`);
+          continue;
+        }
+
+        rowCounter.current += 1;
+        nextRows.push({
+          id: `job-${rowCounter.current}-${Date.now()}`,
+          path: file.path,
+          fileName: file.file_name,
+          sizeBytes: file.size_bytes,
+          category: file.category,
+          sourceFormat: file.format,
+          sourceLabel: file.format_label,
+          targets: file.targets,
+          targetFormat: pickDefaultTarget(file.targets),
+          jpegQualityOverride: null,
+          dpiOverride: null,
+          status: { state: "idle" },
+        });
       }
 
-      rowCounter.current += 1;
-      nextRows.push({
-        id: `job-${rowCounter.current}-${Date.now()}`,
-        path: file.path,
-        fileName: file.file_name,
-        sizeBytes: file.size_bytes,
-        category: file.category,
-        sourceFormat: file.format,
-        sourceLabel: file.format_label,
-        targets: file.targets,
-        targetFormat: pickDefaultTarget(file.targets),
-        jpegQualityOverride: null,
-        dpiOverride: null,
-        status: { state: "idle" },
-      });
-    }
+      if (unsupported.length > 0) {
+        pushToast(
+          "warning",
+          unsupported.length === 1
+            ? "Desteklenmeyen dosya atlandı"
+            : `${unsupported.length} dosya desteklenmediği için atlandı`,
+          unsupported[0],
+        );
+      }
 
-    if (nextWarnings.length > 0) {
-      setWarnings(nextWarnings);
-    }
-    if (nextRows.length > 0) {
-      setActiveTab("convert");
-      setRows((prev) => {
-        const existing = new Set(prev.map((r) => r.path));
-        const unique = nextRows.filter((r) => !existing.has(r.path));
-        return [...prev, ...unique];
-      });
-    }
+      if (nextRows.length > 0) {
+        let addedCount = 0;
+        const existingPaths = new Set(rowsRef.current.map((r) => r.path));
+        const unique = nextRows.filter((r) => !existingPaths.has(r.path));
+        addedCount = unique.length;
+
+        if (unique.length > 0) {
+          setActiveTab("convert");
+          setRows((prev) => {
+            const seen = new Set(prev.map((r) => r.path));
+            return [...prev, ...unique.filter((r) => !seen.has(r.path))];
+          });
+          for (const row of unique) {
+            if (row.category === "image") {
+              loadThumbnail(row.path);
+            }
+          }
+          pushToast(
+            "info",
+            addedCount === 1
+              ? "1 dosya kuyruğa eklendi"
+              : `${addedCount} dosya kuyruğa eklendi`,
+          );
+        }
+      }
+    },
+    [loadThumbnail, pushToast],
+  );
+
+  const runRows = useCallback(
+    async (targetRows: QueueRow[]) => {
+      if (targetRows.length === 0 || queueRunningRef.current) return;
+
+      const ids = new Set(targetRows.map((r) => r.id));
+      activeRunIds.current = ids;
+      setRows((prev) =>
+        prev.map((row) =>
+          ids.has(row.id) ? { ...row, status: { state: "queued" } } : row,
+        ),
+      );
+      setQueueRunning(true);
+
+      const items: JobItemInput[] = targetRows.map((r) => ({
+        id: r.id,
+        input_path: r.path,
+        target_format: r.targetFormat!,
+        options:
+          r.jpegQualityOverride !== null || r.dpiOverride !== null
+            ? {
+                jpeg_quality: r.jpegQualityOverride ?? config.jpeg_quality,
+                pdf_render_dpi: r.dpiOverride ?? config.pdf_render_dpi,
+                conflict_policy: config.conflict_policy,
+                multi_page_pdf_mode: config.multi_page_pdf_mode,
+              }
+            : undefined,
+      }));
+
+      try {
+        await startQueue(items, outputDir);
+      } catch (err) {
+        activeRunIds.current.clear();
+        setQueueRunning(false);
+        pushToast("error", "Kuyruk başlatılamadı", String(err));
+      }
+    },
+    [config, outputDir, pushToast],
+  );
+
+  const handleStart = useCallback(async () => {
+    const runnable = rowsRef.current.filter(isRowRunnable);
+    await runRows(runnable);
+  }, [runRows]);
+
+  const handlePickFiles = useCallback(async () => {
+    const selected = await pickFiles();
+    await addPaths(selected);
+  }, [addPaths]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const timers = toastTimers.current;
+    return () => {
+      mountedRef.current = false;
+      if (savedTimer.current !== null) {
+        window.clearTimeout(savedTimer.current);
+      }
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
   }, []);
 
   useEffect(() => {
@@ -200,7 +347,43 @@ export default function App() {
     });
 
     void onQueueFinished(() => {
-      if (active) setQueueRunning(false);
+      if (!active) return;
+      const runIds = activeRunIds.current;
+      const finishedRows = rowsRef.current.filter((r) => runIds.has(r.id));
+      const completedCount = finishedRows.filter(
+        (r) => r.status.state === "completed",
+      ).length;
+      const failedCount = finishedRows.filter(
+        (r) => r.status.state === "failed",
+      ).length;
+      const cancelledCount = finishedRows.filter(
+        (r) => r.status.state === "cancelled",
+      ).length;
+
+      activeRunIds.current = new Set();
+      setQueueRunning(false);
+
+      if (finishedRows.length === 0) return;
+
+      if (failedCount === 0 && cancelledCount === 0) {
+        pushToast(
+          "success",
+          completedCount === 1
+            ? "Dönüştürme tamamlandı"
+            : `${completedCount} dosya dönüştürüldü`,
+        );
+      } else if (failedCount > 0) {
+        pushToast(
+          "warning",
+          `${completedCount} tamamlandı, ${failedCount} hata`,
+          cancelledCount > 0 ? `${cancelledCount} iş iptal edildi.` : undefined,
+        );
+      } else {
+        pushToast(
+          "info",
+          `${completedCount} tamamlandı, ${cancelledCount} iptal edildi`,
+        );
+      }
     }).then((unlisten) => {
       if (active) cleanups.push(unlisten);
       else unlisten();
@@ -208,12 +391,51 @@ export default function App() {
 
     return () => {
       active = false;
-      if (savedTimer.current !== null) {
-        window.clearTimeout(savedTimer.current);
-      }
       for (const cleanup of cleanups) cleanup();
     };
-  }, [addPaths]);
+  }, [addPaths, pushToast]);
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const mod = event.ctrlKey || event.metaKey;
+      if (!mod) return;
+
+      const target = event.target as HTMLElement | null;
+      const isEditing =
+        target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
+
+      if (event.key === "Enter") {
+        if (!queueRunningRef.current && rowsRef.current.some(isRowRunnable)) {
+          event.preventDefault();
+          void handleStart();
+        }
+        return;
+      }
+
+      if (isEditing) return;
+
+      const lower = event.key.toLowerCase();
+      if (lower === "o") {
+        if (!queueRunningRef.current) {
+          event.preventDefault();
+          void handlePickFiles();
+        }
+      } else if (event.key === "1") {
+        event.preventDefault();
+        setActiveTab("convert");
+      } else if (event.key === "2") {
+        event.preventDefault();
+        setActiveTab("history");
+      } else if (event.key === "3") {
+        event.preventDefault();
+        setActiveTab("settings");
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handlePickFiles, handleStart]);
 
   const handleUpdateConfig = async (patch: Partial<AppConfig>) => {
     const next = { ...config, ...patch };
@@ -226,8 +448,14 @@ export default function App() {
       setConfig(saved);
       flashSaved();
     } catch (err) {
-      setWarnings([`Ayarlar kaydedilemedi: ${String(err)}`]);
+      pushToast("error", "Ayarlar kaydedilemedi", String(err));
     }
+  };
+
+  const handleCycleTheme = () => {
+    const idx = THEME_CYCLE.indexOf(config.theme);
+    const nextTheme = THEME_CYCLE[(idx + 1) % THEME_CYCLE.length];
+    void handleUpdateConfig({ theme: nextTheme });
   };
 
   const handleResetDefaults = async () => {
@@ -236,8 +464,9 @@ export default function App() {
       setConfig(saved);
       setOutputDir(saved.default_output_dir);
       flashSaved();
+      pushToast("success", "Ayarlar varsayılana sıfırlandı");
     } catch (err) {
-      setWarnings([`Ayarlar sıfırlanamadı: ${String(err)}`]);
+      pushToast("error", "Ayarlar sıfırlanamadı", String(err));
     }
   };
 
@@ -265,12 +494,14 @@ export default function App() {
           }),
         );
       }
+      pushToast("info", "Motor listesi güncellendi");
     } finally {
       setRefreshingEngines(false);
     }
   };
 
   const handleApplyCategoryTarget = (category: FormatCategory, target: Format) => {
+    let updated = 0;
     setRows((prev) =>
       prev.map((row) => {
         if (row.category !== category || row.sourceFormat === target) {
@@ -280,6 +511,7 @@ export default function App() {
           (t) => t.format === target && t.available,
         );
         if (!supported) return row;
+        updated += 1;
         return {
           ...row,
           targetFormat: target,
@@ -287,6 +519,69 @@ export default function App() {
         };
       }),
     );
+    if (updated > 0) {
+      pushToast(
+        "info",
+        `${updated} dosyanın hedefi ${target.toUpperCase()} olarak ayarlandı`,
+      );
+    }
+  };
+
+  const handleRemoveRow = (id: string) => {
+    setRows((prev) => {
+      const target = prev.find((r) => r.id === id);
+      const rest = prev.filter((r) => r.id !== id);
+      if (target && rest.every((r) => r.path !== target.path)) {
+        thumbRequested.current.delete(target.path);
+        setThumbnails((t) => {
+          if (!(target.path in t)) return t;
+          const next = { ...t };
+          delete next[target.path];
+          return next;
+        });
+      }
+      return rest;
+    });
+  };
+
+  const handleClearCompleted = () => {
+    setRows((prev) => {
+      const kept = prev.filter((r) => r.status.state !== "completed");
+      const keptPaths = new Set(kept.map((r) => r.path));
+      setThumbnails((t) => {
+        const next: Record<string, string> = {};
+        for (const [k, v] of Object.entries(t)) {
+          if (keptPaths.has(k)) next[k] = v;
+          else thumbRequested.current.delete(k);
+        }
+        return next;
+      });
+      return kept;
+    });
+  };
+
+  const handleClearAllRows = () => {
+    setRows([]);
+    setThumbnails({});
+    thumbRequested.current.clear();
+  };
+
+  const handleRetryRow = (id: string) => {
+    const row = rows.find((r) => r.id === id);
+    if (row && isRowRunnable(row)) {
+      void runRows([row]);
+    }
+  };
+
+  const handleRetryFailed = () => {
+    const failed = rows.filter(
+      (r) =>
+        (r.status.state === "failed" || r.status.state === "cancelled") &&
+        isRowRunnable(r),
+    );
+    if (failed.length > 0) {
+      void runRows(failed);
+    }
   };
 
   const handleRemoveHistory = async (id: string) => {
@@ -294,7 +589,7 @@ export default function App() {
       const updated = await removeHistoryItem(id);
       setHistory(updated);
     } catch (err) {
-      setWarnings([`Geçmiş kaydı silinemedi: ${String(err)}`]);
+      pushToast("error", "Geçmiş kaydı silinemedi", String(err));
     }
   };
 
@@ -302,14 +597,21 @@ export default function App() {
     try {
       await clearHistory();
       setHistory([]);
+      pushToast("success", "Dönüştürme geçmişi temizlendi");
     } catch (err) {
-      setWarnings([`Geçmiş temizlenemedi: ${String(err)}`]);
+      pushToast("error", "Geçmiş temizlenemedi", String(err));
     }
   };
 
-  const handlePickFiles = async () => {
-    const selected = await pickFiles();
-    await addPaths(selected);
+  const handleCleanupTemp = async (): Promise<number> => {
+    const count = await cleanupTemp();
+    pushToast(
+      "info",
+      count > 0
+        ? `${count} eski geçici klasör temizlendi`
+        : "Temizlenecek geçici klasör yok",
+    );
+    return count;
   };
 
   const handlePickOutputDir = async () => {
@@ -322,252 +624,207 @@ export default function App() {
     if (dir) await handleUpdateConfig({ default_output_dir: dir });
   };
 
-  const handleStart = async () => {
-    const runnable = rows.filter(
-      (r) =>
-        r.targetFormat !== null &&
-        r.targets.some((t) => t.format === r.targetFormat && t.available) &&
-        (r.status.state === "idle" ||
-          r.status.state === "failed" ||
-          r.status.state === "cancelled"),
+  const handleReveal = (path: string) => {
+    void revealFile(path).catch((err) =>
+      pushToast("error", "Klasörde gösterilemedi", String(err)),
     );
-
-    if (runnable.length === 0) return;
-
-    const runnableIds = new Set(runnable.map((r) => r.id));
-    setRows((prev) =>
-      prev.map((row) =>
-        runnableIds.has(row.id) ? { ...row, status: { state: "queued" } } : row,
-      ),
-    );
-    setQueueRunning(true);
-    setWarnings([]);
-
-    const items: JobItemInput[] = runnable.map((r) => ({
-      id: r.id,
-      input_path: r.path,
-      target_format: r.targetFormat!,
-      options:
-        r.jpegQualityOverride !== null || r.dpiOverride !== null
-          ? {
-              jpeg_quality: r.jpegQualityOverride ?? config.jpeg_quality,
-              pdf_render_dpi: r.dpiOverride ?? config.pdf_render_dpi,
-              conflict_policy: config.conflict_policy,
-              multi_page_pdf_mode: config.multi_page_pdf_mode,
-            }
-          : undefined,
-    }));
-
-    try {
-      await startQueue(items, outputDir);
-    } catch (err) {
-      setQueueRunning(false);
-      setWarnings([String(err)]);
-    }
   };
 
-  const runnableCount = rows.filter(
-    (r) =>
-      r.targetFormat !== null &&
-      r.targets.some((t) => t.format === r.targetFormat && t.available) &&
-      (r.status.state === "idle" ||
-        r.status.state === "failed" ||
-        r.status.state === "cancelled"),
-  ).length;
+  const runnableCount = rows.filter(isRowRunnable).length;
 
   return (
-    <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
-      <EngineBar
+    <div className="flex h-screen flex-col overflow-hidden bg-zinc-50 text-zinc-900 dark:bg-[#09090b] dark:text-zinc-100 md:flex-row">
+      <Sidebar
         activeTab={activeTab}
+        queueCount={rows.length}
         historyCount={history.length}
+        theme={config.theme}
         onTabChange={setActiveTab}
+        onCycleTheme={handleCycleTheme}
       />
 
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 py-5 sm:px-6">
-        {warnings.length > 0 && (
-          <div className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-500/30 dark:text-amber-200">
-            <div className="flex items-start gap-2">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" />
-              <ul className="space-y-0.5">
-                {warnings.map((w, i) => (
-                  <li key={i}>{w}</li>
-                ))}
-              </ul>
-            </div>
-            <button
-              type="button"
-              onClick={() => setWarnings([])}
-              className="rounded p-0.5 text-amber-700/80 hover:text-amber-900 dark:text-amber-300/80 dark:hover:text-amber-100"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <main className="flex-1 overflow-y-auto px-4 py-5 pb-20 sm:px-7 md:pb-6">
+          <div className="mx-auto w-full max-w-4xl">
+            {activeTab === "convert" && (
+              <>
+                <div className="mb-4 flex items-end justify-between gap-3">
+                  <div>
+                    <h1 className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                      Dönüştür
+                    </h1>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Belgelerini ve görsellerini yerel olarak hızlıca dönüştür.
+                    </p>
+                  </div>
+                </div>
+
+                <DropZone
+                  compact={rows.length > 0}
+                  disabled={queueRunning}
+                  onPickFiles={() => void handlePickFiles()}
+                />
+
+                <QueueProgressBar
+                  rows={rows}
+                  queueRunning={queueRunning}
+                  onRetryFailed={handleRetryFailed}
+                  onClearCompleted={handleClearCompleted}
+                />
+
+                <BulkTargetBar
+                  rows={rows}
+                  queueRunning={queueRunning}
+                  onApplyCategory={handleApplyCategoryTarget}
+                />
+
+                <FileList
+                  rows={rows}
+                  thumbnails={thumbnails}
+                  queueRunning={queueRunning}
+                  defaultQuality={config.jpeg_quality}
+                  defaultDpi={config.pdf_render_dpi}
+                  onTargetChange={(id, format) =>
+                    setRows((prev) =>
+                      prev.map((row) =>
+                        row.id === id
+                          ? { ...row, targetFormat: format, status: { state: "idle" } }
+                          : row,
+                      ),
+                    )
+                  }
+                  onQualityChange={(id, quality) =>
+                    setRows((prev) =>
+                      prev.map((row) =>
+                        row.id === id
+                          ? {
+                              ...row,
+                              jpegQualityOverride: quality,
+                              status: { state: "idle" },
+                            }
+                          : row,
+                      ),
+                    )
+                  }
+                  onDpiChange={(id, dpi) =>
+                    setRows((prev) =>
+                      prev.map((row) =>
+                        row.id === id
+                          ? { ...row, dpiOverride: dpi, status: { state: "idle" } }
+                          : row,
+                      ),
+                    )
+                  }
+                  onRetryRow={handleRetryRow}
+                  onRemove={handleRemoveRow}
+                  onCancelJob={(id) => void cancelJob(id)}
+                  onReveal={handleReveal}
+                />
+              </>
+            )}
+
+            {activeTab === "history" && (
+              <HistoryPanel
+                entries={history}
+                onReveal={handleReveal}
+                onRemove={(id) => void handleRemoveHistory(id)}
+                onClear={() => void handleClearHistory()}
+              />
+            )}
+
+            {activeTab === "settings" && (
+              <SettingsPanel
+                config={config}
+                configPath={configPath}
+                engines={engines}
+                refreshingEngines={refreshingEngines}
+                savedNotice={savedNotice}
+                onUpdate={(patch) => void handleUpdateConfig(patch)}
+                onPickDefaultOutputDir={() => void handlePickDefaultOutputDir()}
+                onRefreshEngines={() => void handleRefreshEngines()}
+                onCleanupTemp={handleCleanupTemp}
+                onResetDefaults={() => void handleResetDefaults()}
+              />
+            )}
           </div>
-        )}
+        </main>
 
         {activeTab === "convert" && (
-          <>
-            <DropZone
-              compact={rows.length > 0}
-              dragging={dragging}
-              disabled={queueRunning}
-              onPickFiles={() => void handlePickFiles()}
-            />
-
-            <BulkTargetBar
-              rows={rows}
-              queueRunning={queueRunning}
-              onApplyCategory={handleApplyCategoryTarget}
-            />
-
-            <FileList
-              rows={rows}
-              queueRunning={queueRunning}
-              defaultQuality={config.jpeg_quality}
-              defaultDpi={config.pdf_render_dpi}
-              onTargetChange={(id, format) =>
-                setRows((prev) =>
-                  prev.map((row) =>
-                    row.id === id
-                      ? { ...row, targetFormat: format, status: { state: "idle" } }
-                      : row,
-                  ),
-                )
-              }
-              onQualityChange={(id, quality) =>
-                setRows((prev) =>
-                  prev.map((row) =>
-                    row.id === id
-                      ? {
-                          ...row,
-                          jpegQualityOverride: quality,
-                          status: { state: "idle" },
-                        }
-                      : row,
-                  ),
-                )
-              }
-              onDpiChange={(id, dpi) =>
-                setRows((prev) =>
-                  prev.map((row) =>
-                    row.id === id
-                      ? { ...row, dpiOverride: dpi, status: { state: "idle" } }
-                      : row,
-                  ),
-                )
-              }
-              onRemove={(id) =>
-                setRows((prev) => prev.filter((row) => row.id !== id))
-              }
-              onCancelJob={(id) => void cancelJob(id)}
-              onReveal={(path) => {
-                void revealFile(path).catch((err) => setWarnings([String(err)]));
-              }}
-            />
-          </>
-        )}
-
-        {activeTab === "history" && (
-          <HistoryPanel
-            entries={history}
-            onReveal={(path) => {
-              void revealFile(path).catch((err) => setWarnings([String(err)]));
-            }}
-            onRemove={(id) => void handleRemoveHistory(id)}
-            onClear={() => void handleClearHistory()}
-          />
-        )}
-
-        {activeTab === "settings" && (
-          <SettingsPanel
-            config={config}
-            configPath={configPath}
-            engines={engines}
-            refreshingEngines={refreshingEngines}
-            savedNotice={savedNotice}
-            onUpdate={(patch) => void handleUpdateConfig(patch)}
-            onPickDefaultOutputDir={() => void handlePickDefaultOutputDir()}
-            onRefreshEngines={() => void handleRefreshEngines()}
-            onCleanupTemp={cleanupTemp}
-            onResetDefaults={() => void handleResetDefaults()}
-          />
-        )}
-      </main>
-
-      {activeTab === "convert" && (
-        <footer className="sticky bottom-0 border-t border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-zinc-800/90 dark:bg-zinc-950/95 sm:px-6">
-          <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <Folder className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
-              <span
-                title={outputDir ?? "Her dosya kendi klasörüne kaydedilir"}
-                className="max-w-[240px] truncate text-xs text-zinc-700 dark:text-zinc-300 sm:max-w-[340px]"
-              >
-                {outputDir ?? "Kaynakla aynı klasör"}
-              </span>
-              <button
-                type="button"
-                onClick={() => void handlePickOutputDir()}
-                disabled={queueRunning}
-                className="rounded-md border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-800 transition hover:bg-zinc-200 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
-              >
-                Klasör Seç
-              </button>
-              {outputDir && (
+          <footer className="mb-14 shrink-0 border-t border-zinc-200/90 bg-white/95 px-4 py-3 backdrop-blur dark:border-zinc-800/80 dark:bg-[#0d0d10]/95 sm:px-7 md:mb-0">
+            <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <Folder className="h-4 w-4 shrink-0 text-zinc-400 dark:text-zinc-500" />
+                <span
+                  title={outputDir ?? "Her dosya kendi klasörüne kaydedilir"}
+                  className="max-w-[200px] truncate text-xs text-zinc-700 dark:text-zinc-300 sm:max-w-[320px]"
+                >
+                  {outputDir ?? "Kaynakla aynı klasör"}
+                </span>
                 <button
                   type="button"
-                  onClick={() => setOutputDir(null)}
+                  onClick={() => void handlePickOutputDir()}
                   disabled={queueRunning}
-                  title="Kaynakla aynı klasöre dön"
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                  className="rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-800 transition hover:border-zinc-300 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  Klasör Seç
                 </button>
-              )}
-            </div>
+                {outputDir && (
+                  <button
+                    type="button"
+                    onClick={() => setOutputDir(null)}
+                    disabled={queueRunning}
+                    title="Kaynakla aynı klasöre dön"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
 
-            <div className="flex items-center gap-2">
-              {rows.length > 0 && !queueRunning && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRows([]);
-                    setWarnings([]);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-zinc-100 px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-200 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Temizle</span>
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {rows.length > 0 && !queueRunning && (
+                  <button
+                    type="button"
+                    onClick={handleClearAllRows}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Temizle</span>
+                  </button>
+                )}
 
-              {queueRunning ? (
-                <button
-                  type="button"
-                  onClick={() => void cancelAll()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-500"
-                >
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                  <span>İptal Et</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleStart()}
-                  disabled={runnableCount === 0}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-500"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>
-                    {runnableCount > 0
-                      ? `Dönüştür (${runnableCount})`
-                      : "Dönüştür"}
-                  </span>
-                </button>
-              )}
+                {queueRunning ? (
+                  <button
+                    type="button"
+                    onClick={() => void cancelAll()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-500"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                    <span>İptal Et</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleStart()}
+                    disabled={runnableCount === 0}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-indigo-600/20 transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 disabled:shadow-none dark:disabled:bg-zinc-800 dark:disabled:text-zinc-500"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>
+                      {runnableCount > 0
+                        ? `Dönüştür (${runnableCount})`
+                        : "Dönüştür"}
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        </footer>
-      )}
+          </footer>
+        )}
+      </div>
+
+      <DragOverlay visible={dragging} />
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

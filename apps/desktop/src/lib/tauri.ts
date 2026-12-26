@@ -169,6 +169,10 @@ export async function cleanupTemp(): Promise<number> {
   return invoke<number>("cleanup_temp");
 }
 
+export async function getImageThumbnail(path: string): Promise<string> {
+  return invoke<string>("get_image_thumbnail", { path });
+}
+
 export async function inspectFiles(paths: string[]): Promise<InspectedFile[]> {
   return invoke<InspectedFile[]>("inspect_files", { paths });
 }
