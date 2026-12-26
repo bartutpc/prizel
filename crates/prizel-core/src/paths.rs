@@ -204,6 +204,21 @@ fn percent_decode_utf8(input: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+pub fn normalize_file_uri_path(decoded: &str, windows_mode: bool) -> String {
+    if windows_mode {
+        let bytes = decoded.as_bytes();
+        if bytes.len() >= 4
+            && bytes[0] == b'/'
+            && bytes[1].is_ascii_alphabetic()
+            && bytes[2] == b':'
+            && bytes[3] == b'/'
+        {
+            return decoded[1..].to_string();
+        }
+    }
+    decoded.to_string()
+}
+
 /// Extracts existing, deduplicated regular file paths from CLI arguments.
 /// Supports `file://` URIs (with UTF-8 percent-decoding), relative paths resolved
 /// against `cwd`, and `--` to allow filenames starting with `-`.
@@ -231,9 +246,9 @@ where
         }
 
         let decoded = if let Some(rest) = arg.strip_prefix("file://localhost") {
-            percent_decode_utf8(rest)
+            normalize_file_uri_path(&percent_decode_utf8(rest), cfg!(windows))
         } else if let Some(rest) = arg.strip_prefix("file://") {
-            percent_decode_utf8(rest)
+            normalize_file_uri_path(&percent_decode_utf8(rest), cfg!(windows))
         } else {
             arg.to_string()
         };

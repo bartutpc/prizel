@@ -23,6 +23,12 @@ pub async fn run_command(
     #[cfg(unix)]
     cmd.process_group(0);
 
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
     let mut child = cmd.spawn().map_err(|err| PrizelError::ConversionFailed {
         engine: engine_name.to_string(),
         detail: format!("Süreç başlatılamadı: {err}"),
@@ -97,6 +103,12 @@ where
 
     #[cfg(unix)]
     cmd.process_group(0);
+
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
 
     let mut child = cmd.spawn().map_err(|err| PrizelError::ConversionFailed {
         engine: engine_name.to_string(),

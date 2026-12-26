@@ -44,6 +44,16 @@ prizel convert report.docx notes.md --to pdf
 prizel convert video.mkv --to mp4 --video-quality high
 ```
 
+## Downloads (Windows / Debian / Ubuntu / AppImage)
+
+Prebuilt installers and CLI binaries are built via GitHub Actions and published on the [Releases page](https://github.com/bartutpc/prizel/releases):
+
+- **Windows (x64):** NSIS Setup (`.exe`) + standalone `prizel-windows-x86_64.exe` CLI
+- **Debian / Ubuntu (x64):** `.deb` package
+- **Portable Linux (x64):** `.AppImage` + standalone `prizel-linux-x86_64` CLI
+
+Checksums for every release are provided in `SHA256SUMS.txt`.
+
 ## Installation (CachyOS / Arch Linux)
 
 ### Option 1: Native Arch package (`PKGBUILD`)
@@ -108,6 +118,7 @@ Legacy settings and history from `~/.config/com.morpho.app/` are migrated once a
 - **Otomatik geçiş:** Eski `com.morpho.app` ayarları ve geçmişi ilk açılışta silinmeden `~/.config/com.prizel.app/` altına bir kez kopyalanır.
 
 ### Kurulum ve Kullanım
+- **Windows (`.exe`), Debian/Ubuntu (`.deb`) ve `.AppImage`:** [GitHub Releases](https://github.com/bartutpc/prizel/releases) sayfasından indirebilirsin (`SHA256SUMS.txt` dahil).
 - **Arch/CachyOS paket:** `./packaging/arch/build-pkg.sh && sudo pacman -U ./packaging/arch/prizel-1.0.0-1-*.pkg.tar.zst`
 - **Sudo'suz kullanıcı kurulumu:** `cargo build --release -p prizel-desktop -p prizel-cli && ./packaging/linux/install-user-desktop.sh`
 - **CLI örnekleri:** `prizel engines`, `prizel formats`, `prizel convert dosya.png --to webp`

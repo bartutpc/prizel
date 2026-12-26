@@ -131,11 +131,38 @@ fn unavailable(id: EngineId) -> EngineInfo {
     }
 }
 
+#[cfg(all(feature = "external-tools", windows))]
+fn find_windows_program(rel_paths: &[&str]) -> Option<PathBuf> {
+    let mut roots = Vec::new();
+    for var in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+        if let Some(val) = std::env::var_os(var) {
+            if !val.is_empty() {
+                roots.push(PathBuf::from(val));
+            }
+        }
+    }
+    let default_pf = PathBuf::from(r"C:\Program Files");
+    if !roots.contains(&default_pf) {
+        roots.push(default_pf);
+    }
+    for root in roots {
+        for rel in rel_paths {
+            let candidate = root.join(rel);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
 #[cfg(feature = "external-tools")]
 fn detect_libreoffice() -> EngineInfo {
     let bin = which::which("soffice")
         .or_else(|_| which::which("libreoffice"))
         .ok();
+    #[cfg(windows)]
+    let bin = bin.or_else(|| find_windows_program(&[r"LibreOffice\program\soffice.exe"]));
     detect_external(EngineId::LibreOffice, bin, &["--version"])
 }
 
@@ -147,6 +174,8 @@ fn detect_libreoffice() -> EngineInfo {
 #[cfg(feature = "external-tools")]
 fn detect_pandoc() -> EngineInfo {
     let bin = which::which("pandoc").ok();
+    #[cfg(windows)]
+    let bin = bin.or_else(|| find_windows_program(&[r"Pandoc\pandoc.exe"]));
     detect_external(EngineId::Pandoc, bin, &["--version"])
 }
 
@@ -246,6 +275,8 @@ fn detect_avifenc() -> EngineInfo {
 #[cfg(feature = "external-tools")]
 fn detect_unrar() -> EngineInfo {
     let bin = which::which("unrar").ok();
+    #[cfg(windows)]
+    let bin = bin.or_else(|| find_windows_program(&[r"WinRAR\UnRAR.exe"]));
     detect_external(EngineId::Unrar, bin, &[])
 }
 
@@ -275,13 +306,18 @@ fn probe_version(path: &PathBuf, args: &[&str]) -> Option<String> {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    let mut child = Command::new(path)
-        .args(args)
+    let mut cmd = Command::new(path);
+    cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = cmd.spawn().ok()?;
 
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {

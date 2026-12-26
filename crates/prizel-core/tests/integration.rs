@@ -2124,3 +2124,29 @@ fn test_extract_file_args_handles_flags_relative_uri_and_spaces() {
         ]
     );
 }
+
+#[test]
+fn test_normalize_file_uri_path_windows_and_unix() {
+    use prizel_core::paths::normalize_file_uri_path;
+
+    assert_eq!(
+        normalize_file_uri_path("/C:/Users/Bartu/test.png", true),
+        "C:/Users/Bartu/test.png"
+    );
+    assert_eq!(
+        normalize_file_uri_path("/d:/dosyalar/rapor.pdf", true),
+        "d:/dosyalar/rapor.pdf"
+    );
+    assert_eq!(
+        normalize_file_uri_path("/home/bartu/test.png", true),
+        "/home/bartu/test.png"
+    );
+    assert_eq!(
+        normalize_file_uri_path("/C:/Users/Bartu/test.png", false),
+        "/C:/Users/Bartu/test.png"
+    );
+    assert_eq!(
+        normalize_file_uri_path("/home/bartu/test.png", false),
+        "/home/bartu/test.png"
+    );
+}
