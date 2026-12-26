@@ -11,22 +11,22 @@ const GROUPS = [
   {
     key: "document",
     style: "border-zinc-200/80 bg-zinc-50 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400",
-    items: ["PDF", "DOCX", "ODT", "RTF", "MD", "HTML", "TXT"],
+    items: ["PDF", "DOCX", "DOC", "ODT", "RTF", "EPUB", "MD", "HTML", "TXT", "XLSX", "ODS", "XLS", "PPTX", "ODP", "PPT"],
   },
   {
     key: "image",
     style: "border-sky-500/20 bg-sky-500/5 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300",
-    items: ["PNG", "JPG", "WebP", "BMP", "TIFF", "ICO"],
+    items: ["PNG", "JPG", "WebP", "AVIF", "HEIC", "SVG", "BMP", "TIFF", "ICO"],
   },
   {
     key: "media",
     style: "border-amber-500/20 bg-amber-500/5 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
-    items: ["MP4", "MKV", "WebM", "MOV", "AVI", "GIF", "MP3", "WAV", "FLAC", "OGG", "M4A", "OPUS"],
+    items: ["MP4", "MKV", "WebM", "MOV", "AVI", "FLV", "WMV", "TS", "GIF", "MP3", "WAV", "FLAC", "OGG", "M4A", "OPUS", "AAC", "AIFF", "WMA"],
   },
   {
     key: "dataAndArchive",
     style: "border-cyan-500/20 bg-cyan-500/5 text-cyan-700 dark:bg-cyan-500/10 dark:text-cyan-300",
-    items: ["JSON", "YAML", "TOML", "CSV", "ZIP", "TAR.GZ"],
+    items: ["JSON", "YAML", "TOML", "CSV", "TSV", "XML", "SRT", "VTT", "ASS", "ZIP", "TAR.GZ", "TAR", "7Z", "RAR"],
   },
 ];
 

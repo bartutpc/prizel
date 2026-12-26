@@ -1,4 +1,6 @@
 use crate::archive_conv::convert_archive_sync;
+#[cfg(feature = "external-tools")]
+use crate::archive_conv::pack_directory_to_archive_sync;
 use crate::branding::DEFAULT_TIMEOUT_SECS;
 use crate::config::{AppConfig, ConflictPolicy, MultiPagePdfMode, VideoQuality};
 use crate::data_conv::convert_data_sync;
@@ -9,6 +11,7 @@ use crate::image_conv::convert_image_sync;
 use crate::paths::{move_file_cross_fs, resolve_output_path, TempJobDir};
 #[cfg(feature = "external-tools")]
 use crate::paths::resolve_output_dir_path;
+use crate::subtitle_conv::convert_subtitle_sync;
 use pulldown_cmark::{html as md_html, Options as MdOptions, Parser as MdParser};
 use scraper::{Html, Node};
 use serde::{Deserialize, Serialize};
@@ -147,15 +150,43 @@ pub fn inspect_file(path: &Path, engines: &EngineRegistry) -> InspectedFile {
 /// Returns supported target formats for a given source format.
 /// Note: PDF -> DOCX is intentionally omitted (deferred until a high-fidelity engine is chosen).
 pub fn targets_for(source: Format, engines: &EngineRegistry) -> Vec<TargetOption> {
-    let specs: Vec<(Format, EngineId)> = if source.is_image() {
-        let mut out: Vec<(Format, EngineId)> = Format::IMAGE_FORMATS
+    let specs: Vec<(Format, EngineId)> = if source.is_native_raster_image() {
+        let mut out: Vec<(Format, EngineId)> = Format::NATIVE_IMAGE_FORMATS
             .iter()
             .copied()
             .filter(|&f| f != source)
             .map(|f| (f, EngineId::NativeRust))
             .collect();
         out.push((Format::Pdf, EngineId::NativeRust));
+        out.push((Format::Avif, EngineId::AvifEnc));
         out
+    } else if source == Format::Svg {
+        vec![
+            (Format::Png, EngineId::RsvgConvert),
+            (Format::Jpg, EngineId::RsvgConvert),
+            (Format::Webp, EngineId::RsvgConvert),
+            (Format::Pdf, EngineId::RsvgConvert),
+        ]
+    } else if source == Format::Heic {
+        vec![
+            (Format::Jpg, EngineId::HeifConvert),
+            (Format::Png, EngineId::HeifConvert),
+            (Format::Webp, EngineId::HeifConvert),
+            (Format::Bmp, EngineId::HeifConvert),
+            (Format::Tiff, EngineId::HeifConvert),
+            (Format::Ico, EngineId::HeifConvert),
+            (Format::Pdf, EngineId::HeifConvert),
+        ]
+    } else if source == Format::Avif {
+        vec![
+            (Format::Png, EngineId::AvifDec),
+            (Format::Jpg, EngineId::AvifDec),
+            (Format::Webp, EngineId::AvifDec),
+            (Format::Bmp, EngineId::AvifDec),
+            (Format::Tiff, EngineId::AvifDec),
+            (Format::Ico, EngineId::AvifDec),
+            (Format::Pdf, EngineId::AvifDec),
+        ]
     } else if source == Format::Gif {
         vec![
             (Format::Mp4, EngineId::Ffmpeg),
@@ -183,19 +214,49 @@ pub fn targets_for(source: Format, engines: &EngineRegistry) -> Vec<TargetOption
             .map(|f| (f, EngineId::Ffmpeg))
             .collect()
     } else if source.is_data() {
-        Format::DATA_FORMATS
+        let mut out: Vec<(Format, EngineId)> = Format::DATA_FORMATS
             .iter()
             .copied()
             .filter(|&f| f != source)
             .map(|f| (f, EngineId::NativeRust))
-            .collect()
+            .collect();
+        if source == Format::Csv {
+            out.push((Format::Xlsx, EngineId::LibreOffice));
+            out.push((Format::Ods, EngineId::LibreOffice));
+            out.push((Format::Pdf, EngineId::LibreOffice));
+        }
+        out
+    } else if source.is_subtitle() {
+        match source {
+            Format::Srt => vec![
+                (Format::Vtt, EngineId::NativeRust),
+                (Format::Ass, EngineId::Ffmpeg),
+            ],
+            Format::Vtt => vec![
+                (Format::Srt, EngineId::NativeRust),
+                (Format::Ass, EngineId::Ffmpeg),
+            ],
+            Format::Ass => vec![
+                (Format::Srt, EngineId::Ffmpeg),
+                (Format::Vtt, EngineId::Ffmpeg),
+            ],
+            _ => Vec::new(),
+        }
     } else if source.is_archive() {
-        Format::ARCHIVE_FORMATS
-            .iter()
-            .copied()
-            .filter(|&f| f != source)
-            .map(|f| (f, EngineId::NativeRust))
-            .collect()
+        if source == Format::Rar {
+            Format::NATIVE_ARCHIVE_FORMATS
+                .iter()
+                .copied()
+                .map(|f| (f, EngineId::Unrar))
+                .collect()
+        } else {
+            Format::NATIVE_ARCHIVE_FORMATS
+                .iter()
+                .copied()
+                .filter(|&f| f != source)
+                .map(|f| (f, EngineId::NativeRust))
+                .collect()
+        }
     } else {
         match source {
             Format::Docx => vec![
@@ -205,6 +266,7 @@ pub fn targets_for(source: Format, engines: &EngineRegistry) -> Vec<TargetOption
                 (Format::Markdown, EngineId::Pandoc),
                 (Format::Html, EngineId::Pandoc),
                 (Format::Txt, EngineId::Pandoc),
+                (Format::Epub, EngineId::Pandoc),
             ],
             Format::Odt => vec![
                 (Format::Pdf, EngineId::LibreOffice),
@@ -213,6 +275,13 @@ pub fn targets_for(source: Format, engines: &EngineRegistry) -> Vec<TargetOption
                 (Format::Markdown, EngineId::Pandoc),
                 (Format::Html, EngineId::Pandoc),
                 (Format::Txt, EngineId::Pandoc),
+                (Format::Epub, EngineId::Pandoc),
+            ],
+            Format::Doc => vec![
+                (Format::Docx, EngineId::LibreOffice),
+                (Format::Odt, EngineId::LibreOffice),
+                (Format::Rtf, EngineId::LibreOffice),
+                (Format::Pdf, EngineId::LibreOffice),
             ],
             Format::Rtf => vec![
                 (Format::Pdf, EngineId::LibreOffice),
@@ -229,6 +298,7 @@ pub fn targets_for(source: Format, engines: &EngineRegistry) -> Vec<TargetOption
                 (Format::Rtf, EngineId::Pandoc),
                 (Format::Html, EngineId::NativeRust),
                 (Format::Txt, EngineId::NativeRust),
+                (Format::Epub, EngineId::Pandoc),
             ],
             Format::Html => vec![
                 (Format::Pdf, EngineId::LibreOffice),
@@ -237,10 +307,60 @@ pub fn targets_for(source: Format, engines: &EngineRegistry) -> Vec<TargetOption
                 (Format::Odt, EngineId::Pandoc),
                 (Format::Rtf, EngineId::Pandoc),
                 (Format::Txt, EngineId::NativeRust),
+                (Format::Epub, EngineId::Pandoc),
             ],
             Format::Txt => vec![
                 (Format::Pdf, EngineId::LibreOffice),
                 (Format::Docx, EngineId::LibreOffice),
+            ],
+            Format::Epub => {
+                // EPUB -> PDF chains Pandoc (HTML5) -> LibreOffice (PDF).
+                // Report Pandoc if missing; otherwise route under LibreOffice so queue caps concurrency at 2.
+                let pdf_engine = if !engines.is_available(EngineId::Pandoc) {
+                    EngineId::Pandoc
+                } else {
+                    EngineId::LibreOffice
+                };
+                vec![
+                    (Format::Pdf, pdf_engine),
+                    (Format::Docx, EngineId::Pandoc),
+                    (Format::Odt, EngineId::Pandoc),
+                    (Format::Markdown, EngineId::Pandoc),
+                    (Format::Html, EngineId::Pandoc),
+                    (Format::Txt, EngineId::Pandoc),
+                ]
+            }
+            Format::Xlsx => vec![
+                (Format::Ods, EngineId::LibreOffice),
+                (Format::Csv, EngineId::LibreOffice),
+                (Format::Pdf, EngineId::LibreOffice),
+                (Format::Html, EngineId::LibreOffice),
+            ],
+            Format::Ods => vec![
+                (Format::Xlsx, EngineId::LibreOffice),
+                (Format::Csv, EngineId::LibreOffice),
+                (Format::Pdf, EngineId::LibreOffice),
+                (Format::Html, EngineId::LibreOffice),
+            ],
+            Format::Xls => vec![
+                (Format::Xlsx, EngineId::LibreOffice),
+                (Format::Ods, EngineId::LibreOffice),
+                (Format::Csv, EngineId::LibreOffice),
+                (Format::Pdf, EngineId::LibreOffice),
+                (Format::Html, EngineId::LibreOffice),
+            ],
+            Format::Pptx => vec![
+                (Format::Odp, EngineId::LibreOffice),
+                (Format::Pdf, EngineId::LibreOffice),
+            ],
+            Format::Odp => vec![
+                (Format::Pptx, EngineId::LibreOffice),
+                (Format::Pdf, EngineId::LibreOffice),
+            ],
+            Format::Ppt => vec![
+                (Format::Pptx, EngineId::LibreOffice),
+                (Format::Odp, EngineId::LibreOffice),
+                (Format::Pdf, EngineId::LibreOffice),
             ],
             Format::Pdf => {
                 let txt_engine = if engines.is_available(EngineId::PdfToText) {
@@ -495,7 +615,7 @@ pub async fn convert_file_with_hooks(
     }
 
     let staged_out = match (source, req.target_format, route.engine) {
-        (src, dst, EngineId::NativeRust) if src.is_image() => {
+        (src, dst, EngineId::NativeRust) if src.is_native_raster_image() => {
             let input = req.input_path.clone();
             let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
             let out_for_task = out_path.clone();
@@ -521,6 +641,20 @@ pub async fn convert_file_with_hooks(
             .map_err(|err| MorphoError::ConversionFailed {
                 engine: EngineId::NativeRust.display_name().to_string(),
                 detail: format!("Veri dönüştürme görevi çöktü: {err}"),
+            })??;
+            out_path
+        }
+        (src, dst, EngineId::NativeRust) if src.is_subtitle() => {
+            let input = req.input_path.clone();
+            let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
+            let out_for_task = out_path.clone();
+            tokio::task::spawn_blocking(move || {
+                convert_subtitle_sync(&input, src, dst, &out_for_task)
+            })
+            .await
+            .map_err(|err| MorphoError::ConversionFailed {
+                engine: EngineId::NativeRust.display_name().to_string(),
+                detail: format!("Altyazı dönüştürme görevi çöktü: {err}"),
             })??;
             out_path
         }
@@ -571,6 +705,42 @@ pub async fn convert_file_with_hooks(
             write_staged_text(&temp, &stem, "txt", &text)?
         }
         #[cfg(feature = "external-tools")]
+        (Format::Epub, Format::Pdf, EngineId::LibreOffice) => {
+            let pandoc_bin = engines
+                .path_of(EngineId::Pandoc)
+                .ok_or_else(|| MorphoError::EngineUnavailable {
+                    engine: EngineId::Pandoc.display_name().to_string(),
+                })?;
+            let lo_bin = engines
+                .path_of(EngineId::LibreOffice)
+                .ok_or_else(|| MorphoError::EngineUnavailable {
+                    engine: EngineId::LibreOffice.display_name().to_string(),
+                })?;
+            let mid_html = temp.in_dir().join(format!("{stem}.html"));
+            run_pandoc(
+                pandoc_bin,
+                &req.input_path,
+                Format::Epub,
+                Format::Html,
+                &mid_html,
+                &stem,
+                timeout,
+                cancel.clone(),
+            )
+            .await?;
+            convert_with_libreoffice(
+                lo_bin,
+                &temp,
+                &mid_html,
+                &stem,
+                Format::Html,
+                Format::Pdf,
+                timeout,
+                cancel.clone(),
+            )
+            .await?
+        }
+        #[cfg(feature = "external-tools")]
         (src, dst, EngineId::LibreOffice) => {
             let bin = engines
                 .path_of(EngineId::LibreOffice)
@@ -603,10 +773,106 @@ pub async fn convert_file_with_hooks(
                 src,
                 dst,
                 &out_path,
+                &stem,
                 timeout,
                 cancel.clone(),
             )
             .await?;
+            out_path
+        }
+        #[cfg(feature = "external-tools")]
+        (Format::Svg, dst, EngineId::RsvgConvert) => {
+            let bin = engines
+                .path_of(EngineId::RsvgConvert)
+                .ok_or_else(|| MorphoError::EngineUnavailable {
+                    engine: EngineId::RsvgConvert.display_name().to_string(),
+                })?;
+            let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
+            run_rsvg_convert(
+                bin,
+                &temp,
+                &req.input_path,
+                &out_path,
+                dst,
+                options.pdf_render_dpi,
+                options.jpeg_quality,
+                timeout,
+                cancel.clone(),
+            )
+            .await?;
+            out_path
+        }
+        #[cfg(feature = "external-tools")]
+        (Format::Heic, dst, EngineId::HeifConvert) => {
+            let bin = engines
+                .path_of(EngineId::HeifConvert)
+                .ok_or_else(|| MorphoError::EngineUnavailable {
+                    engine: EngineId::HeifConvert.display_name().to_string(),
+                })?;
+            let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
+            run_heif_convert(
+                bin,
+                &temp,
+                &req.input_path,
+                &out_path,
+                dst,
+                options.jpeg_quality,
+                timeout,
+                cancel.clone(),
+            )
+            .await?;
+            out_path
+        }
+        #[cfg(feature = "external-tools")]
+        (Format::Avif, dst, EngineId::AvifDec) => {
+            let bin = engines
+                .path_of(EngineId::AvifDec)
+                .ok_or_else(|| MorphoError::EngineUnavailable {
+                    engine: EngineId::AvifDec.display_name().to_string(),
+                })?;
+            let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
+            run_avifdec(
+                bin,
+                &temp,
+                &req.input_path,
+                &out_path,
+                dst,
+                options.jpeg_quality,
+                timeout,
+                cancel.clone(),
+            )
+            .await?;
+            out_path
+        }
+        #[cfg(feature = "external-tools")]
+        (_, Format::Avif, EngineId::AvifEnc) => {
+            let bin = engines
+                .path_of(EngineId::AvifEnc)
+                .ok_or_else(|| MorphoError::EngineUnavailable {
+                    engine: EngineId::AvifEnc.display_name().to_string(),
+                })?;
+            let out_path = temp.out_dir().join(format!("{stem}.avif"));
+            run_avifenc(
+                bin,
+                &temp,
+                &req.input_path,
+                &out_path,
+                options.jpeg_quality,
+                timeout,
+                cancel.clone(),
+            )
+            .await?;
+            out_path
+        }
+        #[cfg(feature = "external-tools")]
+        (Format::Rar, dst, EngineId::Unrar) => {
+            let bin = engines
+                .path_of(EngineId::Unrar)
+                .ok_or_else(|| MorphoError::EngineUnavailable {
+                    engine: EngineId::Unrar.display_name().to_string(),
+                })?;
+            let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
+            run_unrar(bin, &temp, &req.input_path, &out_path, dst, timeout, cancel.clone()).await?;
             out_path
         }
         #[cfg(feature = "external-tools")]
@@ -1007,6 +1273,24 @@ async fn run_ffmpeg(
         Format::Opus => {
             cmd.args(["-vn", "-c:a", "libopus", "-b:a", &bitrate]);
         }
+        Format::Aac => {
+            cmd.args(["-vn", "-c:a", "aac", "-b:a", &bitrate, "-f", "adts"]);
+        }
+        Format::Aiff => {
+            cmd.args(["-vn", "-c:a", "pcm_s16be"]);
+        }
+        Format::Wma => {
+            cmd.args(["-vn", "-c:a", "wmav2", "-b:a", &bitrate]);
+        }
+        Format::Srt => {
+            cmd.args(["-c:s", "srt"]);
+        }
+        Format::Vtt => {
+            cmd.args(["-c:s", "webvtt"]);
+        }
+        Format::Ass => {
+            cmd.args(["-c:s", "ass"]);
+        }
         Format::Gif => {
             cmd.args([
                 "-vf",
@@ -1042,7 +1326,26 @@ async fn run_ffmpeg(
                 &bitrate,
             ]);
         }
-        Format::Mp4 | Format::Mov | Format::Mkv | Format::Avi => {
+        Format::Wmv => {
+            let qv = match options.video_quality {
+                VideoQuality::Fast => "8",
+                VideoQuality::Balanced => "5",
+                VideoQuality::High => "2",
+            };
+            cmd.args([
+                "-vf",
+                "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-c:v",
+                "wmv2",
+                "-q:v",
+                qv,
+                "-c:a",
+                "wmav2",
+                "-b:a",
+                &bitrate,
+            ]);
+        }
+        Format::Mp4 | Format::Mov | Format::Mkv | Format::Avi | Format::Flv | Format::Ts => {
             let (crf, preset) = match options.video_quality {
                 VideoQuality::Fast => ("26", "veryfast"),
                 VideoQuality::Balanced => ("22", "medium"),
@@ -1067,6 +1370,9 @@ async fn run_ffmpeg(
             }
             if matches!(target, Format::Mp4 | Format::Mov) {
                 cmd.args(["-movflags", "+faststart"]);
+            }
+            if target == Format::Ts {
+                cmd.args(["-f", "mpegts"]);
             }
         }
         _ => {
@@ -1218,12 +1524,14 @@ async fn convert_with_libreoffice(
 }
 
 #[cfg(feature = "external-tools")]
+#[allow(clippy::too_many_arguments)]
 async fn run_pandoc(
     bin: &Path,
     input_path: &Path,
     source: Format,
     target: Format,
     output_path: &Path,
+    title_stem: &str,
     timeout: Duration,
     cancel: CancellationToken,
 ) -> Result<(), MorphoError> {
@@ -1236,6 +1544,7 @@ async fn run_pandoc(
         Format::Rtf => "rtf",
         Format::Markdown => "gfm",
         Format::Html => "html",
+        Format::Epub => "epub",
         _ => {
             return Err(MorphoError::InvalidInput(format!(
                 "Pandoc kaynak formatı desteklenmiyor: {}",
@@ -1251,6 +1560,7 @@ async fn run_pandoc(
         Format::Markdown => "gfm",
         Format::Html => "html5",
         Format::Txt => "plain",
+        Format::Epub => "epub",
         _ => {
             return Err(MorphoError::InvalidInput(format!(
                 "Pandoc hedef formatı desteklenmiyor: {}",
@@ -1266,8 +1576,11 @@ async fn run_pandoc(
         .arg("-t")
         .arg(to_fmt);
 
-    if matches!(target, Format::Html | Format::Rtf) {
+    if matches!(target, Format::Html | Format::Rtf | Format::Epub) {
         cmd.arg("--standalone");
+    }
+    if target == Format::Epub {
+        cmd.arg("--metadata").arg(format!("title={title_stem}"));
     }
 
     cmd.arg("-o").arg(output_path);
@@ -1279,6 +1592,287 @@ async fn run_pandoc(
             detail: combine_process_output(&output.stderr, &output.stdout),
         });
     }
+
+    Ok(())
+}
+
+#[cfg(feature = "external-tools")]
+#[allow(clippy::too_many_arguments)]
+async fn run_rsvg_convert(
+    bin: &Path,
+    temp: &TempJobDir,
+    input_path: &Path,
+    output_path: &Path,
+    target: Format,
+    dpi: u16,
+    jpeg_quality: u8,
+    timeout: Duration,
+    cancel: CancellationToken,
+) -> Result<(), MorphoError> {
+    use crate::process::run_command;
+    use tokio::process::Command;
+
+    if target == Format::Pdf {
+        let mut cmd = Command::new(bin);
+        cmd.arg("-f")
+            .arg("pdf")
+            .arg("-o")
+            .arg(output_path)
+            .arg(input_path);
+        let output = run_command(
+            &mut cmd,
+            EngineId::RsvgConvert.display_name(),
+            timeout,
+            cancel,
+        )
+        .await?;
+        if !output.status.success() {
+            return Err(MorphoError::ConversionFailed {
+                engine: EngineId::RsvgConvert.display_name().to_string(),
+                detail: combine_process_output(&output.stderr, &output.stdout),
+            });
+        }
+        return Ok(());
+    }
+
+    let tmp_png = if target == Format::Png {
+        output_path.to_path_buf()
+    } else {
+        temp.in_dir().join("svg_rendered.png")
+    };
+    let dpi_str = dpi.clamp(72, 600).to_string();
+    let mut cmd = Command::new(bin);
+    cmd.arg("-f")
+        .arg("png")
+        .arg("-d")
+        .arg(&dpi_str)
+        .arg("-p")
+        .arg(&dpi_str)
+        .arg("-o")
+        .arg(&tmp_png)
+        .arg(input_path);
+    let output = run_command(
+        &mut cmd,
+        EngineId::RsvgConvert.display_name(),
+        timeout,
+        cancel,
+    )
+    .await?;
+    if !output.status.success() {
+        return Err(MorphoError::ConversionFailed {
+            engine: EngineId::RsvgConvert.display_name().to_string(),
+            detail: combine_process_output(&output.stderr, &output.stdout),
+        });
+    }
+
+    if target != Format::Png {
+        let out_clone = output_path.to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            convert_image_sync(&tmp_png, target, &out_clone, jpeg_quality)
+        })
+        .await
+        .map_err(|err| MorphoError::ConversionFailed {
+            engine: EngineId::RsvgConvert.display_name().to_string(),
+            detail: format!("SVG son işleme görevi çöktü: {err}"),
+        })??;
+    }
+
+    Ok(())
+}
+
+#[cfg(feature = "external-tools")]
+#[allow(clippy::too_many_arguments)]
+async fn run_heif_convert(
+    bin: &Path,
+    temp: &TempJobDir,
+    input_path: &Path,
+    output_path: &Path,
+    target: Format,
+    jpeg_quality: u8,
+    timeout: Duration,
+    cancel: CancellationToken,
+) -> Result<(), MorphoError> {
+    use crate::process::run_command;
+    use tokio::process::Command;
+
+    let decoded_png = temp.in_dir().join("heif_decoded.png");
+    let mut cmd = Command::new(bin);
+    cmd.arg("--quiet")
+        .arg(input_path)
+        .arg(&decoded_png);
+    let output = run_command(
+        &mut cmd,
+        EngineId::HeifConvert.display_name(),
+        timeout,
+        cancel,
+    )
+    .await?;
+    if !output.status.success() {
+        return Err(MorphoError::ConversionFailed {
+            engine: EngineId::HeifConvert.display_name().to_string(),
+            detail: combine_process_output(&output.stderr, &output.stdout),
+        });
+    }
+
+    let actual_png = if decoded_png.exists() {
+        decoded_png
+    } else {
+        find_staged_output(temp.in_dir(), "png").ok_or_else(|| MorphoError::EmptyOutput {
+            engine: EngineId::HeifConvert.display_name().to_string(),
+        })?
+    };
+
+    if target == Format::Png {
+        move_file_cross_fs(&actual_png, output_path).map_err(|source| MorphoError::Io {
+            path: output_path.display().to_string(),
+            source,
+        })?;
+        return Ok(());
+    }
+
+    let out_clone = output_path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        convert_image_sync(&actual_png, target, &out_clone, jpeg_quality)
+    })
+    .await
+    .map_err(|err| MorphoError::ConversionFailed {
+        engine: EngineId::HeifConvert.display_name().to_string(),
+        detail: format!("HEIC son işleme görevi çöktü: {err}"),
+    })??;
+
+    Ok(())
+}
+
+#[cfg(feature = "external-tools")]
+#[allow(clippy::too_many_arguments)]
+async fn run_avifdec(
+    bin: &Path,
+    temp: &TempJobDir,
+    input_path: &Path,
+    output_path: &Path,
+    target: Format,
+    jpeg_quality: u8,
+    timeout: Duration,
+    cancel: CancellationToken,
+) -> Result<(), MorphoError> {
+    use crate::process::run_command;
+    use tokio::process::Command;
+
+    let decoded_png = if target == Format::Png {
+        output_path.to_path_buf()
+    } else {
+        temp.in_dir().join("avif_decoded.png")
+    };
+    let mut cmd = Command::new(bin);
+    cmd.arg(input_path).arg(&decoded_png);
+    let output = run_command(&mut cmd, EngineId::AvifDec.display_name(), timeout, cancel).await?;
+    if !output.status.success() {
+        return Err(MorphoError::ConversionFailed {
+            engine: EngineId::AvifDec.display_name().to_string(),
+            detail: combine_process_output(&output.stderr, &output.stdout),
+        });
+    }
+
+    if target != Format::Png {
+        let out_clone = output_path.to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            convert_image_sync(&decoded_png, target, &out_clone, jpeg_quality)
+        })
+        .await
+        .map_err(|err| MorphoError::ConversionFailed {
+            engine: EngineId::AvifDec.display_name().to_string(),
+            detail: format!("AVIF son işleme görevi çöktü: {err}"),
+        })??;
+    }
+
+    Ok(())
+}
+
+#[cfg(feature = "external-tools")]
+async fn run_avifenc(
+    bin: &Path,
+    temp: &TempJobDir,
+    input_path: &Path,
+    output_path: &Path,
+    jpeg_quality: u8,
+    timeout: Duration,
+    cancel: CancellationToken,
+) -> Result<(), MorphoError> {
+    use crate::process::run_command;
+    use tokio::process::Command;
+
+    let normalized_png = temp.in_dir().join("avif_source.png");
+    let src_clone = input_path.to_path_buf();
+    let png_clone = normalized_png.clone();
+    tokio::task::spawn_blocking(move || convert_image_sync(&src_clone, Format::Png, &png_clone, 100))
+        .await
+        .map_err(|err| MorphoError::ConversionFailed {
+            engine: EngineId::AvifEnc.display_name().to_string(),
+            detail: format!("AVIF ön işleme görevi çöktü: {err}"),
+        })??;
+
+    let quality_str = jpeg_quality.clamp(1, 100).to_string();
+    let mut cmd = Command::new(bin);
+    cmd.arg("-q")
+        .arg(&quality_str)
+        .arg("-s")
+        .arg("6")
+        .arg(&normalized_png)
+        .arg(output_path);
+    let output = run_command(&mut cmd, EngineId::AvifEnc.display_name(), timeout, cancel).await?;
+    if !output.status.success() {
+        return Err(MorphoError::ConversionFailed {
+            engine: EngineId::AvifEnc.display_name().to_string(),
+            detail: combine_process_output(&output.stderr, &output.stdout),
+        });
+    }
+
+    Ok(())
+}
+
+#[cfg(feature = "external-tools")]
+async fn run_unrar(
+    bin: &Path,
+    temp: &TempJobDir,
+    input_path: &Path,
+    output_path: &Path,
+    target: Format,
+    timeout: Duration,
+    cancel: CancellationToken,
+) -> Result<(), MorphoError> {
+    use crate::process::run_command;
+    use tokio::process::Command;
+
+    let extract_dir = temp.in_dir().join("unrar_out");
+    fs::create_dir_all(&extract_dir).map_err(|source| MorphoError::Io {
+        path: extract_dir.display().to_string(),
+        source,
+    })?;
+    let mut extract_arg = extract_dir.display().to_string();
+    if !extract_arg.ends_with(std::path::MAIN_SEPARATOR) {
+        extract_arg.push(std::path::MAIN_SEPARATOR);
+    }
+
+    let mut cmd = Command::new(bin);
+    cmd.args(["x", "-o+", "-y", "-idq", "-p-", "-ol-"])
+        .arg(input_path)
+        .arg(&extract_arg);
+
+    let output = run_command(&mut cmd, EngineId::Unrar.display_name(), timeout, cancel).await?;
+    if !output.status.success() {
+        return Err(MorphoError::ConversionFailed {
+            engine: EngineId::Unrar.display_name().to_string(),
+            detail: combine_process_output(&output.stderr, &output.stdout),
+        });
+    }
+
+    let out_clone = output_path.to_path_buf();
+    tokio::task::spawn_blocking(move || pack_directory_to_archive_sync(&extract_dir, target, &out_clone))
+        .await
+        .map_err(|err| MorphoError::ConversionFailed {
+            engine: EngineId::Unrar.display_name().to_string(),
+            detail: format!("RAR yeniden paketleme görevi çöktü: {err}"),
+        })??;
 
     Ok(())
 }

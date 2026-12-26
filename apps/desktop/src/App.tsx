@@ -218,7 +218,12 @@ export default function App() {
             return [...prev, ...unique.filter((r) => !seen.has(r.path))];
           });
           for (const row of unique) {
-            if (row.category === "image") {
+            if (
+              row.category === "image" &&
+              row.sourceFormat !== "svg" &&
+              row.sourceFormat !== "heic" &&
+              row.sourceFormat !== "avif"
+            ) {
               loadThumbnail(row.path);
             }
           }
@@ -295,9 +300,11 @@ export default function App() {
       title: t("dialogs.pickFilesTitle"),
       allSupported: t("dialogs.filterAllSupported"),
       documents: t("dialogs.filterDocuments"),
+      office: t("dialogs.filterOffice"),
       images: t("dialogs.filterImages"),
       video: t("dialogs.filterVideo"),
       audio: t("dialogs.filterAudio"),
+      subtitles: t("dialogs.filterSubtitles"),
       dataArchive: t("dialogs.filterDataArchive"),
       allFiles: t("dialogs.filterAllFiles"),
     });

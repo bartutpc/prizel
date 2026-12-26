@@ -66,7 +66,7 @@ export function Sidebar({
               Morpho
             </span>
             <span className="font-mono text-[10px] font-medium text-zinc-400 dark:text-zinc-500">
-              v0.4.1-beta
+              v0.5-beta
             </span>
           </div>
         </div>
@@ -155,7 +155,7 @@ export function Sidebar({
           <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Morpho
           </span>
-          <span className="font-mono text-[10px] text-zinc-400">v0.4.1</span>
+          <span className="font-mono text-[10px] text-zinc-400">v0.5</span>
         </div>
         <button
           type="button"

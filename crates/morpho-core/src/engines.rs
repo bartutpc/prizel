@@ -11,6 +11,11 @@ pub enum EngineId {
     PdfToPpm,
     Ffmpeg,
     Ffprobe,
+    RsvgConvert,
+    HeifConvert,
+    AvifDec,
+    AvifEnc,
+    Unrar,
 }
 
 impl EngineId {
@@ -23,6 +28,11 @@ impl EngineId {
             EngineId::PdfToPpm => "pdftoppm",
             EngineId::Ffmpeg => "FFmpeg",
             EngineId::Ffprobe => "ffprobe",
+            EngineId::RsvgConvert => "rsvg-convert",
+            EngineId::HeifConvert => "heif-convert",
+            EngineId::AvifDec => "avifdec",
+            EngineId::AvifEnc => "avifenc",
+            EngineId::Unrar => "unrar",
         }
     }
 }
@@ -57,6 +67,11 @@ impl EngineRegistry {
             detect_pdftoppm(),
             detect_ffmpeg(),
             detect_ffprobe(),
+            detect_rsvg_convert(),
+            detect_heif_convert(),
+            detect_avifdec(),
+            detect_avifenc(),
+            detect_unrar(),
         ];
 
         Self { engines }
@@ -78,6 +93,11 @@ impl EngineRegistry {
                 unavailable(EngineId::PdfToPpm),
                 unavailable(EngineId::Ffmpeg),
                 unavailable(EngineId::Ffprobe),
+                unavailable(EngineId::RsvgConvert),
+                unavailable(EngineId::HeifConvert),
+                unavailable(EngineId::AvifDec),
+                unavailable(EngineId::AvifEnc),
+                unavailable(EngineId::Unrar),
             ],
         }
     }
@@ -177,6 +197,61 @@ fn detect_ffprobe() -> EngineInfo {
 #[cfg(not(feature = "external-tools"))]
 fn detect_ffprobe() -> EngineInfo {
     unavailable(EngineId::Ffprobe)
+}
+
+#[cfg(feature = "external-tools")]
+fn detect_rsvg_convert() -> EngineInfo {
+    let bin = which::which("rsvg-convert").ok();
+    detect_external(EngineId::RsvgConvert, bin, &["--version"])
+}
+
+#[cfg(not(feature = "external-tools"))]
+fn detect_rsvg_convert() -> EngineInfo {
+    unavailable(EngineId::RsvgConvert)
+}
+
+#[cfg(feature = "external-tools")]
+fn detect_heif_convert() -> EngineInfo {
+    let bin = which::which("heif-convert").ok();
+    detect_external(EngineId::HeifConvert, bin, &["--version"])
+}
+
+#[cfg(not(feature = "external-tools"))]
+fn detect_heif_convert() -> EngineInfo {
+    unavailable(EngineId::HeifConvert)
+}
+
+#[cfg(feature = "external-tools")]
+fn detect_avifdec() -> EngineInfo {
+    let bin = which::which("avifdec").ok();
+    detect_external(EngineId::AvifDec, bin, &["--version"])
+}
+
+#[cfg(not(feature = "external-tools"))]
+fn detect_avifdec() -> EngineInfo {
+    unavailable(EngineId::AvifDec)
+}
+
+#[cfg(feature = "external-tools")]
+fn detect_avifenc() -> EngineInfo {
+    let bin = which::which("avifenc").ok();
+    detect_external(EngineId::AvifEnc, bin, &["--version"])
+}
+
+#[cfg(not(feature = "external-tools"))]
+fn detect_avifenc() -> EngineInfo {
+    unavailable(EngineId::AvifEnc)
+}
+
+#[cfg(feature = "external-tools")]
+fn detect_unrar() -> EngineInfo {
+    let bin = which::which("unrar").ok();
+    detect_external(EngineId::Unrar, bin, &[])
+}
+
+#[cfg(not(feature = "external-tools"))]
+fn detect_unrar() -> EngineInfo {
+    unavailable(EngineId::Unrar)
 }
 
 #[cfg(feature = "external-tools")]

@@ -17,6 +17,7 @@ toml = "1"
 csv = "1"
 flate2 = "1"
 tar = "0.4"
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress", "util"] }
 lopdf = "0.34"
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }

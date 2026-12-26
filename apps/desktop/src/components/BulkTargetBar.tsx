@@ -1,10 +1,13 @@
 import {
   Braces,
+  Captions,
   FileArchive,
+  FileSpreadsheet,
   FileText,
   Film,
   Image as ImageIcon,
   Music,
+  Presentation,
 } from "lucide-react";
 import { useI18n, type TranslationKey } from "../i18n";
 import type { Format, FormatCategory } from "../lib/tauri";
@@ -24,10 +27,13 @@ const CATEGORY_META: Array<{
   iconClass: string;
 }> = [
   { category: "document", labelKey: "category.document", icon: FileText, iconClass: "text-zinc-500 dark:text-zinc-400" },
+  { category: "spreadsheet", labelKey: "category.spreadsheet", icon: FileSpreadsheet, iconClass: "text-emerald-600 dark:text-emerald-400" },
+  { category: "presentation", labelKey: "category.presentation", icon: Presentation, iconClass: "text-orange-600 dark:text-orange-400" },
   { category: "image", labelKey: "category.image", icon: ImageIcon, iconClass: "text-sky-600 dark:text-sky-400" },
   { category: "video", labelKey: "category.video", icon: Film, iconClass: "text-amber-600 dark:text-amber-400" },
   { category: "audio", labelKey: "category.audio", icon: Music, iconClass: "text-emerald-600 dark:text-emerald-400" },
   { category: "data", labelKey: "category.data", icon: Braces, iconClass: "text-cyan-600 dark:text-cyan-400" },
+  { category: "subtitle", labelKey: "category.subtitle", icon: Captions, iconClass: "text-violet-600 dark:text-violet-400" },
   { category: "archive", labelKey: "category.archive", icon: FileArchive, iconClass: "text-orange-600 dark:text-orange-400" },
 ];
 

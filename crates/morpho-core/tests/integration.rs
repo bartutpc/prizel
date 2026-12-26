@@ -196,7 +196,14 @@ fn test_targets_matrix_excludes_pdf_to_docx_and_reports_missing_engines() {
     assert_eq!(txt_opt.engine, EngineId::NativeRust);
 
     let img_targets = targets_for(Format::Png, &native);
-    assert!(img_targets.iter().all(|t| t.available && t.engine == EngineId::NativeRust));
+    assert!(img_targets
+        .iter()
+        .filter(|t| t.format != Format::Avif)
+        .all(|t| t.available && t.engine == EngineId::NativeRust));
+    let avif_opt = img_targets.iter().find(|t| t.format == Format::Avif).unwrap();
+    assert!(!avif_opt.available);
+    assert_eq!(avif_opt.engine, EngineId::AvifEnc);
+    assert_eq!(avif_opt.unavailable_reason.as_deref(), Some("avifenc gerekli"));
     assert!(img_targets.iter().any(|t| t.format == Format::Pdf));
     assert!(img_targets.iter().all(|t| t.format != Format::Png));
 
@@ -1339,4 +1346,664 @@ fn error_payload_serialization_matches_contract() {
     assert_eq!(val["code"], "pdf_invalid_page_range");
     assert_eq!(val["value"], "2-9");
     assert_eq!(val["total"], 5);
+}
+
+#[tokio::test]
+async fn test_office_spreadsheets_presentations_and_epub() {
+    let dir = TestDir::new();
+    let out_dir = dir.path().join("out");
+    fs::create_dir_all(&out_dir).unwrap();
+    let engines = EngineRegistry::detect_all();
+    let opts = ConversionOptions::default();
+    let timeout = Duration::from_secs(90);
+
+    assert!(engines.is_available(EngineId::LibreOffice), "LibreOffice gerekli");
+    assert!(engines.is_available(EngineId::Pandoc), "Pandoc gerekli");
+
+    // 1. Spreadsheets: CSV -> XLSX -> ODS -> PDF / HTML
+    let csv_path = dir.path().join("tablo.csv");
+    fs::write(&csv_path, "ad,puan,durum\nAli,95,true\nAyse,88,false\n").unwrap();
+    let xlsx_res = convert_file(
+        &ConversionRequest {
+            input_path: csv_path,
+            target_format: Format::Xlsx,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("CSV -> XLSX");
+    assert_eq!(detect_from_path(&xlsx_res.output_path).unwrap(), Format::Xlsx);
+
+    let ods_res = convert_file(
+        &ConversionRequest {
+            input_path: xlsx_res.output_path.clone(),
+            target_format: Format::Ods,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("XLSX -> ODS");
+    assert_eq!(detect_from_path(&ods_res.output_path).unwrap(), Format::Ods);
+
+    let xlsx_pdf = convert_file(
+        &ConversionRequest {
+            input_path: xlsx_res.output_path.clone(),
+            target_format: Format::Pdf,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("XLSX -> PDF");
+    assert_eq!(detect_from_path(&xlsx_pdf.output_path).unwrap(), Format::Pdf);
+
+    let xlsx_html = convert_file(
+        &ConversionRequest {
+            input_path: xlsx_res.output_path,
+            target_format: Format::Html,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("XLSX -> HTML");
+    assert_eq!(detect_from_path(&xlsx_html.output_path).unwrap(), Format::Html);
+
+    // 2. Presentations: generate PPTX via Pandoc -> ODP -> PDF via LibreOffice
+    let slides_md = dir.path().join("sunum.md");
+    fs::write(&slides_md, "# Slayt 1\n\nMerhaba Morpho!\n\n# Slayt 2\n\nIkinci sayfa\n").unwrap();
+    let pptx_path = dir.path().join("sunum.pptx");
+    let pandoc_status = std::process::Command::new("pandoc")
+        .arg(&slides_md)
+        .args(["-t", "pptx", "-o"])
+        .arg(&pptx_path)
+        .status()
+        .expect("pandoc pptx");
+    assert!(pandoc_status.success(), "pandoc pptx olusturmali");
+    assert_eq!(detect_from_path(&pptx_path).unwrap(), Format::Pptx);
+
+    let odp_res = convert_file(
+        &ConversionRequest {
+            input_path: pptx_path,
+            target_format: Format::Odp,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("PPTX -> ODP");
+    assert_eq!(detect_from_path(&odp_res.output_path).unwrap(), Format::Odp);
+
+    let odp_pdf = convert_file(
+        &ConversionRequest {
+            input_path: odp_res.output_path,
+            target_format: Format::Pdf,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("ODP -> PDF");
+    assert_eq!(detect_from_path(&odp_pdf.output_path).unwrap(), Format::Pdf);
+
+    // 3. E-Book: MD -> EPUB -> DOCX / TXT / PDF (2-step Pandoc -> LibreOffice)
+    let book_md = dir.path().join("kitap.md");
+    fs::write(&book_md, "# Bölüm 1\n\nÇağrı ve özgürlük üzerine kısa metin.\n").unwrap();
+    let epub_res = convert_file(
+        &ConversionRequest {
+            input_path: book_md,
+            target_format: Format::Epub,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("MD -> EPUB");
+    assert_eq!(detect_from_path(&epub_res.output_path).unwrap(), Format::Epub);
+
+    let epub_txt = convert_file(
+        &ConversionRequest {
+            input_path: epub_res.output_path.clone(),
+            target_format: Format::Txt,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("EPUB -> TXT");
+    assert!(fs::read_to_string(&epub_txt.output_path).unwrap().contains("Bölüm 1"));
+
+    let epub_docx = convert_file(
+        &ConversionRequest {
+            input_path: epub_res.output_path.clone(),
+            target_format: Format::Docx,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("EPUB -> DOCX");
+    assert_eq!(detect_from_path(&epub_docx.output_path).unwrap(), Format::Docx);
+
+    let epub_pdf = convert_file(
+        &ConversionRequest {
+            input_path: epub_res.output_path,
+            target_format: Format::Pdf,
+            output_dir: Some(out_dir.clone()),
+            options: opts,
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("EPUB -> PDF");
+    assert_eq!(detect_from_path(&epub_pdf.output_path).unwrap(), Format::Pdf);
+
+    // 4. Reject spoofed office / epub extensions containing plain zip or text
+    let fake_xlsx = dir.path().join("sahte.xlsx");
+    fs::write(&fake_xlsx, b"not an xlsx file").unwrap();
+    assert!(matches!(
+        detect_from_path(&fake_xlsx),
+        Err(MorphoError::UnsupportedFormat { .. })
+    ));
+
+    let fake_epub = dir.path().join("sahte.epub");
+    {
+        let f = fs::File::create(&fake_epub).unwrap();
+        let mut zw = zip::ZipWriter::new(f);
+        zw.start_file("hello.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        zw.write_all(b"hi").unwrap();
+        zw.finish().unwrap();
+    }
+    assert!(matches!(
+        detect_from_path(&fake_epub),
+        Err(MorphoError::UnsupportedFormat { .. })
+    ));
+}
+
+#[tokio::test]
+async fn test_modern_images_svg_heic_avif() {
+    let dir = TestDir::new();
+    let out_dir = dir.path().join("out");
+    fs::create_dir_all(&out_dir).unwrap();
+    let engines = EngineRegistry::detect_all();
+    let opts = ConversionOptions::default();
+    let timeout = Duration::from_secs(60);
+
+    assert!(engines.is_available(EngineId::RsvgConvert), "rsvg-convert gerekli");
+    assert!(engines.is_available(EngineId::AvifEnc), "avifenc gerekli");
+    assert!(engines.is_available(EngineId::AvifDec), "avifdec gerekli");
+    assert!(engines.is_available(EngineId::HeifConvert), "heif-convert gerekli");
+
+    // 1. SVG -> PNG / JPG / WebP / PDF
+    let svg_path = dir.path().join("sekil.svg");
+    fs::write(
+        &svg_path,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#4f46e5"/><circle cx="32" cy="32" r="18" fill="#ffffff"/></svg>"##,
+    )
+    .unwrap();
+    assert_eq!(detect_from_path(&svg_path).unwrap(), Format::Svg);
+
+    for target in [Format::Png, Format::Jpg, Format::Webp, Format::Pdf] {
+        let res = convert_file(
+            &ConversionRequest {
+                input_path: svg_path.clone(),
+                target_format: target,
+                output_dir: Some(out_dir.clone()),
+                options: opts.clone(),
+            },
+            &engines,
+            timeout,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("SVG -> {target} basarisiz: {e}"));
+        assert_eq!(detect_from_path(&res.output_path).unwrap(), target);
+    }
+
+    // 2. PNG -> AVIF -> PNG / WebP
+    let src_png = dir.path().join("kaynak.png");
+    let img = RgbaImage::from_fn(48, 48, |x, y| Rgba([(x * 5) as u8, (y * 5) as u8, 200, 255]));
+    img.save_with_format(&src_png, ImageFormat::Png).unwrap();
+
+    let avif_res = convert_file(
+        &ConversionRequest {
+            input_path: src_png.clone(),
+            target_format: Format::Avif,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("PNG -> AVIF");
+    assert_eq!(detect_from_path(&avif_res.output_path).unwrap(), Format::Avif);
+
+    for target in [Format::Png, Format::Webp] {
+        let dec_res = convert_file(
+            &ConversionRequest {
+                input_path: avif_res.output_path.clone(),
+                target_format: target,
+                output_dir: Some(out_dir.clone()),
+                options: opts.clone(),
+            },
+            &engines,
+            timeout,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("AVIF -> {target} basarisiz: {e}"));
+        assert_eq!(detect_from_path(&dec_res.output_path).unwrap(), target);
+    }
+
+    // 3. Synthetic HEIC via heif-enc -> JPG / PNG / PDF
+    let heic_path = dir.path().join("foto.heic");
+    let heif_enc_status = std::process::Command::new("heif-enc")
+        .arg(&src_png)
+        .args(["-o"])
+        .arg(&heic_path)
+        .status()
+        .expect("heif-enc");
+    assert!(heif_enc_status.success(), "heif-enc ornek HEIC uretmeli");
+    assert_eq!(detect_from_path(&heic_path).unwrap(), Format::Heic);
+
+    for target in [Format::Jpg, Format::Png, Format::Pdf] {
+        let res = convert_file(
+            &ConversionRequest {
+                input_path: heic_path.clone(),
+                target_format: target,
+                output_dir: Some(out_dir.clone()),
+                options: opts.clone(),
+            },
+            &engines,
+            timeout,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("HEIC -> {target} basarisiz: {e}"));
+        assert_eq!(detect_from_path(&res.output_path).unwrap(), target);
+    }
+
+    // Ensure raw fake ftyp isom is still MP4 (not AVIF/HEIC)
+    let fake_mp4 = dir.path().join("video.mp4");
+    fs::write(&fake_mp4, b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41").unwrap();
+    assert_eq!(detect_from_path(&fake_mp4).unwrap(), Format::Mp4);
+}
+
+#[tokio::test]
+async fn test_extended_media_flv_wmv_ts_aac_aiff_wma() {
+    let dir = TestDir::new();
+    let out_dir = dir.path().join("out");
+    fs::create_dir_all(&out_dir).unwrap();
+    let engines = EngineRegistry::detect_all();
+    let opts = ConversionOptions::default();
+    let timeout = Duration::from_secs(60);
+
+    // Ensure TypeScript .ts text file is NOT detected as MPEG-TS video
+    let ts_code = dir.path().join("index.ts");
+    fs::write(&ts_code, "export const value: number = 42;\n").unwrap();
+    assert!(matches!(
+        detect_from_path(&ts_code),
+        Err(MorphoError::UnsupportedFormat { .. })
+    ));
+
+    // Generate short synthetic clip (1s, 64x64 + sine tone)
+    let sample_mp4 = dir.path().join("sample.mp4");
+    let gen_status = std::process::Command::new("ffmpeg")
+        .args([
+            "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=1",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+        ])
+        .arg(&sample_mp4)
+        .status()
+        .expect("ffmpeg sample");
+    assert!(gen_status.success());
+
+    for target in [Format::Flv, Format::Wmv, Format::Ts, Format::Aac, Format::Aiff, Format::Wma] {
+        let res = convert_file(
+            &ConversionRequest {
+                input_path: sample_mp4.clone(),
+                target_format: target,
+                output_dir: Some(out_dir.clone()),
+                options: opts.clone(),
+            },
+            &engines,
+            timeout,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("MP4 -> {target} basarisiz: {e}"));
+        assert_eq!(detect_from_path(&res.output_path).unwrap(), target);
+
+        let back_target = if target.is_video() { Format::Mp4 } else { Format::Wav };
+        let back = convert_file(
+            &ConversionRequest {
+                input_path: res.output_path,
+                target_format: back_target,
+                output_dir: Some(out_dir.clone()),
+                options: opts.clone(),
+            },
+            &engines,
+            timeout,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{target} -> {back_target} basarisiz: {e}"));
+        assert_eq!(detect_from_path(&back.output_path).unwrap(), back_target);
+    }
+}
+
+#[tokio::test]
+async fn test_data_tsv_xml_and_subtitles_srt_vtt_ass() {
+    let dir = TestDir::new();
+    let out_dir = dir.path().join("out");
+    fs::create_dir_all(&out_dir).unwrap();
+    let engines = EngineRegistry::detect_all();
+    let opts = ConversionOptions::default();
+    let timeout = Duration::from_secs(30);
+
+    // 1. TSV -> CSV -> JSON
+    let tsv_path = dir.path().join("liste.tsv");
+    fs::write(&tsv_path, "ad\tyas\nDeniz\t28\nMert\t31\n").unwrap();
+    assert_eq!(detect_from_path(&tsv_path).unwrap(), Format::Tsv);
+
+    let csv_res = convert_file(
+        &ConversionRequest {
+            input_path: tsv_path,
+            target_format: Format::Csv,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("TSV -> CSV");
+    assert!(fs::read_to_string(&csv_res.output_path).unwrap().contains("Deniz,28"));
+
+    let json_from_csv = convert_file(
+        &ConversionRequest {
+            input_path: csv_res.output_path,
+            target_format: Format::Json,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("CSV -> JSON");
+
+    // 2. XML with attributes, CDATA, and repeated sibling tags -> JSON -> XML
+    let xml_path = dir.path().join("veri.xml");
+    fs::write(
+        &xml_path,
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<catalog version="1">
+  <book id="101"><title><![CDATA[Rust & Systems]]></title></book>
+  <book id="102"><title>Morpho</title></book>
+</catalog>"#,
+    )
+    .unwrap();
+    assert_eq!(detect_from_path(&xml_path).unwrap(), Format::Xml);
+
+    let xml_json = convert_file(
+        &ConversionRequest {
+            input_path: xml_path,
+            target_format: Format::Json,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("XML -> JSON");
+    let parsed: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&xml_json.output_path).unwrap()).unwrap();
+    assert_eq!(parsed["catalog"]["@version"], "1");
+    assert_eq!(parsed["catalog"]["book"][0]["@id"], "101");
+    assert_eq!(parsed["catalog"]["book"][0]["title"], "Rust & Systems");
+    assert_eq!(parsed["catalog"]["book"][1]["title"], "Morpho");
+
+    let back_xml = convert_file(
+        &ConversionRequest {
+            input_path: xml_json.output_path,
+            target_format: Format::Xml,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("JSON -> XML");
+    let xml_out = fs::read_to_string(&back_xml.output_path).unwrap();
+    assert!(xml_out.contains("Rust &amp; Systems"));
+    assert!(xml_out.contains("version=\"1\""));
+
+    // JSON array -> TSV round-trip
+    let tsv_back = convert_file(
+        &ConversionRequest {
+            input_path: json_from_csv.output_path,
+            target_format: Format::Tsv,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("JSON -> TSV");
+    assert!(fs::read_to_string(&tsv_back.output_path).unwrap().contains("Deniz\t28"));
+
+    // 3. Subtitles: pure-Rust SRT -> VTT -> SRT (including MM:SS.mmm zero-padding)
+    let srt_path = dir.path().join("altyazi.srt");
+    fs::write(
+        &srt_path,
+        "1\n00:00:01,250 --> 00:00:04,500\nMerhaba dünya\n\n2\n00:00:05,000 --> 00:00:08,100\nİkinci satır\n",
+    )
+    .unwrap();
+    assert_eq!(detect_from_path(&srt_path).unwrap(), Format::Srt);
+
+    let vtt_res = convert_file(
+        &ConversionRequest {
+            input_path: srt_path.clone(),
+            target_format: Format::Vtt,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("SRT -> VTT");
+    let vtt_text = fs::read_to_string(&vtt_res.output_path).unwrap();
+    assert!(vtt_text.starts_with("WEBVTT"));
+    assert!(vtt_text.contains("00:00:01.250 --> 00:00:04.500"));
+
+    // Short MM:SS.mmm VTT -> SRT
+    let short_vtt = dir.path().join("kisa.vtt");
+    fs::write(&short_vtt, "WEBVTT\n\nNOTE ignore me\n\n01:02.300 --> 01:05.700 align:start\nTest\n").unwrap();
+    let srt_back = convert_file(
+        &ConversionRequest {
+            input_path: short_vtt,
+            target_format: Format::Srt,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("VTT -> SRT");
+    let srt_text = fs::read_to_string(&srt_back.output_path).unwrap();
+    assert!(srt_text.contains("00:01:02,300 --> 00:01:05,700"));
+    assert!(!srt_text.contains("NOTE"));
+
+    // 4. FFmpeg SRT -> ASS -> VTT
+    let ass_res = convert_file(
+        &ConversionRequest {
+            input_path: srt_path,
+            target_format: Format::Ass,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("SRT -> ASS");
+    assert_eq!(detect_from_path(&ass_res.output_path).unwrap(), Format::Ass);
+
+    let vtt_from_ass = convert_file(
+        &ConversionRequest {
+            input_path: ass_res.output_path,
+            target_format: Format::Vtt,
+            output_dir: Some(out_dir),
+            options: opts,
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("ASS -> VTT");
+    assert!(fs::read_to_string(&vtt_from_ass.output_path).unwrap().contains("Merhaba dünya"));
+}
+
+#[tokio::test]
+async fn test_archives_zip_targz_tar_sevenz() {
+    let dir = TestDir::new();
+    let out_dir = dir.path().join("out");
+    fs::create_dir_all(&out_dir).unwrap();
+    let engines = EngineRegistry::detect_all();
+    let opts = ConversionOptions::default();
+    let timeout = Duration::from_secs(30);
+
+    // Seed ZIP with folder + UTF-8 file + attempted zip-slip path
+    let src_zip = dir.path().join("paket.zip");
+    {
+        let f = fs::File::create(&src_zip).unwrap();
+        let mut zw = zip::ZipWriter::new(f);
+        let zopts = zip::write::SimpleFileOptions::default();
+        zw.add_directory("klasor/", zopts).unwrap();
+        zw.start_file("klasor/not.txt", zopts).unwrap();
+        zw.write_all("Türkçe arşiv testi".as_bytes()).unwrap();
+        zw.start_file("../kacis.txt", zopts).unwrap();
+        zw.write_all(b"safe").unwrap();
+        zw.finish().unwrap();
+    }
+
+    let targz = convert_file(
+        &ConversionRequest {
+            input_path: src_zip,
+            target_format: Format::TarGz,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("ZIP -> TAR.GZ");
+    assert_eq!(detect_from_path(&targz.output_path).unwrap(), Format::TarGz);
+
+    let tar = convert_file(
+        &ConversionRequest {
+            input_path: targz.output_path,
+            target_format: Format::Tar,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("TAR.GZ -> TAR");
+    assert_eq!(detect_from_path(&tar.output_path).unwrap(), Format::Tar);
+
+    let sz = convert_file(
+        &ConversionRequest {
+            input_path: tar.output_path,
+            target_format: Format::SevenZ,
+            output_dir: Some(out_dir.clone()),
+            options: opts.clone(),
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("TAR -> 7Z");
+    assert_eq!(detect_from_path(&sz.output_path).unwrap(), Format::SevenZ);
+
+    let back_zip = convert_file(
+        &ConversionRequest {
+            input_path: sz.output_path,
+            target_format: Format::Zip,
+            output_dir: Some(out_dir),
+            options: opts,
+        },
+        &engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("7Z -> ZIP");
+    assert_eq!(detect_from_path(&back_zip.output_path).unwrap(), Format::Zip);
+
+    let mut archive = zip::ZipArchive::new(fs::File::open(&back_zip.output_path).unwrap()).unwrap();
+    let mut note = archive.by_name("klasor/not.txt").expect("klasor/not.txt olmali");
+    let mut content = String::new();
+    note.read_to_string(&mut content).unwrap();
+    assert_eq!(content, "Türkçe arşiv testi");
+    drop(note);
+    // Path traversal sanitized into plain `kacis.txt`
+    assert!(archive.by_name("kacis.txt").is_ok());
+    assert!(archive.by_name("../kacis.txt").is_err());
 }

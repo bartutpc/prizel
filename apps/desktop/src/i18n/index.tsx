@@ -139,6 +139,16 @@ export function I18nProvider({ children }: { children: ReactNode }) {
           return "FFmpeg";
         case "ffprobe":
           return "ffprobe";
+        case "rsvg_convert":
+          return "rsvg-convert";
+        case "heif_convert":
+          return "heif-convert";
+        case "avif_dec":
+          return "avifdec";
+        case "avif_enc":
+          return "avifenc";
+        case "unrar":
+          return "unrar";
         default:
           return "";
       }

@@ -1,13 +1,16 @@
 import {
   ArrowRight,
   Braces,
+  Captions,
   FileArchive,
+  FileSpreadsheet,
   FileText,
   Film,
   FolderOpen,
   History,
   Image as ImageIcon,
   Music,
+  Presentation,
   Search,
   Trash2,
   X,
@@ -34,6 +37,21 @@ function categoryBadge(category: FormatCategory): {
   icon: typeof FileText;
 } {
   switch (category) {
+    case "spreadsheet":
+      return {
+        bg: "bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300",
+        icon: FileSpreadsheet,
+      };
+    case "presentation":
+      return {
+        bg: "bg-orange-500/10 text-orange-600 dark:bg-orange-500/15 dark:text-orange-300",
+        icon: Presentation,
+      };
+    case "subtitle":
+      return {
+        bg: "bg-violet-500/10 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300",
+        icon: Captions,
+      };
     case "image":
       return {
         bg: "bg-sky-500/10 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300",

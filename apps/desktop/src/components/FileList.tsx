@@ -2,15 +2,18 @@ import {
   AlertCircle,
   ArrowRight,
   Braces,
+  Captions,
   CheckCircle2,
   FileArchive,
   FileCode,
+  FileSpreadsheet,
   FileText,
   Film,
   FolderOpen,
   Image as ImageIcon,
   Loader2,
   Music,
+  Presentation,
   RotateCw,
   Square,
   X,
@@ -79,6 +82,26 @@ function iconMetaFor(
   format: Format,
 ): { bg: string; icon: typeof FileText } {
   switch (category) {
+    case "spreadsheet":
+      return {
+        bg: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20 dark:bg-emerald-500/12 dark:text-emerald-400",
+        icon: FileSpreadsheet,
+      };
+    case "presentation":
+      return {
+        bg: "bg-orange-500/10 text-orange-600 border-orange-500/20 dark:bg-orange-500/12 dark:text-orange-400",
+        icon: Presentation,
+      };
+    case "subtitle":
+      return {
+        bg: "bg-violet-500/10 text-violet-600 border-violet-500/20 dark:bg-violet-500/12 dark:text-violet-400",
+        icon: Captions,
+      };
+    case "image":
+      return {
+        bg: "bg-sky-500/10 text-sky-600 border-sky-500/20 dark:bg-sky-500/12 dark:text-sky-400",
+        icon: ImageIcon,
+      };
     case "video":
       return {
         bg: "bg-amber-500/10 text-amber-600 border-amber-500/20 dark:bg-amber-500/12 dark:text-amber-400",
@@ -168,10 +191,15 @@ export function FileList({
 
         const showQuality =
           row.targetFormat === "jpg" ||
+          row.targetFormat === "avif" ||
           (row.category === "image" && row.targetFormat === "pdf");
         const showDpi =
-          row.sourceFormat === "pdf" &&
-          (row.targetFormat === "png" || row.targetFormat === "jpg");
+          (row.sourceFormat === "pdf" &&
+            (row.targetFormat === "png" || row.targetFormat === "jpg")) ||
+          (row.sourceFormat === "svg" &&
+            (row.targetFormat === "png" ||
+              row.targetFormat === "jpg" ||
+              row.targetFormat === "webp"));
         const showBitrate = isLossyAudioFormat(row.targetFormat);
         const showVideoQuality = isEncodedVideoFormat(row.targetFormat);
 
@@ -196,7 +224,12 @@ export function FileList({
 
         const iconMeta = iconMetaFor(row.category, row.sourceFormat);
         const RowIcon = iconMeta.icon;
-        const thumbUrl = row.category === "image" ? thumbnails[row.path] : undefined;
+        const hasNativePreview =
+          row.category === "image" &&
+          row.sourceFormat !== "svg" &&
+          row.sourceFormat !== "heic" &&
+          row.sourceFormat !== "avif";
+        const thumbUrl = hasNativePreview ? thumbnails[row.path] : undefined;
 
         return (
           <li
@@ -206,7 +239,7 @@ export function FileList({
             {/* Top layer: preview/icon + name/meta + status/actions */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                {row.category === "image" ? (
+                {hasNativePreview ? (
                   <div className="checkerboard flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-zinc-200/90 dark:border-zinc-800">
                     {thumbUrl ? (
                       <img

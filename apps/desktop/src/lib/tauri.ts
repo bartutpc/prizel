@@ -34,31 +34,48 @@ export type ErrorPayload =
 
 export type FormatCategory =
   | "document"
+  | "spreadsheet"
+  | "presentation"
   | "image"
   | "video"
   | "audio"
   | "data"
+  | "subtitle"
   | "archive";
 
 export type Format =
   | "pdf"
   | "docx"
+  | "doc"
   | "odt"
   | "rtf"
   | "markdown"
   | "html"
   | "txt"
+  | "epub"
+  | "xlsx"
+  | "ods"
+  | "xls"
+  | "pptx"
+  | "odp"
+  | "ppt"
   | "png"
   | "jpg"
   | "webp"
   | "bmp"
   | "tiff"
   | "ico"
+  | "svg"
+  | "heic"
+  | "avif"
   | "mp4"
   | "mkv"
   | "webm"
   | "mov"
   | "avi"
+  | "flv"
+  | "wmv"
+  | "ts"
   | "gif"
   | "mp3"
   | "wav"
@@ -66,12 +83,23 @@ export type Format =
   | "ogg"
   | "m4a"
   | "opus"
+  | "aac"
+  | "aiff"
+  | "wma"
   | "json"
   | "yaml"
   | "toml"
   | "csv"
+  | "tsv"
+  | "xml"
+  | "srt"
+  | "vtt"
+  | "ass"
   | "zip"
-  | "targz";
+  | "targz"
+  | "tar"
+  | "7z"
+  | "rar";
 
 export type EngineId =
   | "native_rust"
@@ -80,7 +108,12 @@ export type EngineId =
   | "pdf_to_text"
   | "pdf_to_ppm"
   | "ffmpeg"
-  | "ffprobe";
+  | "ffprobe"
+  | "rsvg_convert"
+  | "heif_convert"
+  | "avif_dec"
+  | "avif_enc"
+  | "unrar";
 
 export type ThemeMode = "system" | "dark" | "light";
 export type ConflictPolicy = "rename" | "overwrite" | "skip";
@@ -200,7 +233,9 @@ export function isLossyAudioFormat(format: Format | null): boolean {
     format === "mp3" ||
     format === "m4a" ||
     format === "ogg" ||
-    format === "opus"
+    format === "opus" ||
+    format === "aac" ||
+    format === "wma"
   );
 }
 
@@ -210,7 +245,10 @@ export function isEncodedVideoFormat(format: Format | null): boolean {
     format === "mkv" ||
     format === "webm" ||
     format === "mov" ||
-    format === "avi"
+    format === "avi" ||
+    format === "flv" ||
+    format === "wmv" ||
+    format === "ts"
   );
 }
 
@@ -332,10 +370,12 @@ export interface PickFilesDialogLabels {
   title: string;
   allSupported: string;
   documents: string;
+  office: string;
   images: string;
   video: string;
   audio: string;
   dataArchive: string;
+  subtitles: string;
   allFiles: string;
 }
 
@@ -348,19 +388,23 @@ export async function pickFiles(labels: PickFilesDialogLabels): Promise<string[]
       {
         name: labels.allSupported,
         extensions: [
-          "pdf", "docx", "odt", "rtf", "md", "markdown", "html", "htm", "txt",
-          "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "ico",
-          "mp4", "mkv", "webm", "mov", "avi", "gif",
-          "mp3", "wav", "flac", "ogg", "m4a", "opus",
-          "json", "yaml", "yml", "toml", "csv",
-          "zip", "gz", "tgz",
+          "pdf", "docx", "doc", "odt", "rtf", "md", "markdown", "html", "htm", "txt", "epub",
+          "xlsx", "ods", "xls", "pptx", "odp", "ppt",
+          "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "ico", "svg", "heic", "heif", "avif",
+          "mp4", "mkv", "webm", "mov", "avi", "flv", "wmv", "ts", "gif",
+          "mp3", "wav", "flac", "ogg", "m4a", "opus", "aac", "aiff", "aif", "wma",
+          "json", "yaml", "yml", "toml", "csv", "tsv", "xml",
+          "srt", "vtt", "ass", "ssa",
+          "zip", "gz", "tgz", "tar", "7z", "rar",
         ],
       },
-      { name: labels.documents, extensions: ["pdf", "docx", "odt", "rtf", "md", "markdown", "html", "htm", "txt"] },
-      { name: labels.images, extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "ico"] },
-      { name: labels.video, extensions: ["mp4", "mkv", "webm", "mov", "avi", "gif"] },
-      { name: labels.audio, extensions: ["mp3", "wav", "flac", "ogg", "m4a", "opus"] },
-      { name: labels.dataArchive, extensions: ["json", "yaml", "yml", "toml", "csv", "zip", "gz", "tgz"] },
+      { name: labels.documents, extensions: ["pdf", "docx", "doc", "odt", "rtf", "md", "markdown", "html", "htm", "txt", "epub"] },
+      { name: labels.office, extensions: ["xlsx", "ods", "xls", "pptx", "odp", "ppt"] },
+      { name: labels.images, extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "ico", "svg", "heic", "heif", "avif"] },
+      { name: labels.video, extensions: ["mp4", "mkv", "webm", "mov", "avi", "flv", "wmv", "ts", "gif"] },
+      { name: labels.audio, extensions: ["mp3", "wav", "flac", "ogg", "m4a", "opus", "aac", "aiff", "aif", "wma"] },
+      { name: labels.subtitles, extensions: ["srt", "vtt", "ass", "ssa"] },
+      { name: labels.dataArchive, extensions: ["json", "yaml", "yml", "toml", "csv", "tsv", "xml", "zip", "gz", "tgz", "tar", "7z", "rar"] },
       { name: labels.allFiles, extensions: ["*"] },
     ],
   });

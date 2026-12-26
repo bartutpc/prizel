@@ -13,3 +13,4 @@ pub mod pdf_tools;
 #[cfg(feature = "external-tools")]
 pub mod process;
 pub mod queue;
+pub mod subtitle_conv;
