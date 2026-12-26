@@ -1,6 +1,6 @@
 use crate::config::ConflictPolicy;
 use crate::engines::EngineId;
-use crate::error::MorphoError;
+use crate::error::{ErrorPayload, MorphoError};
 use crate::paths::resolve_output_dir_path;
 use lopdf::{dictionary, Document, Object, ObjectId};
 use std::collections::BTreeMap;
@@ -17,7 +17,10 @@ pub fn pdf_page_count(path: &Path) -> Result<usize, MorphoError> {
 /// Parses page range expressions like `"1-3, 5, 7-9"` into validated 1-based page numbers.
 pub fn parse_page_ranges(spec: &str, total_pages: usize) -> Result<Vec<u32>, MorphoError> {
     if total_pages == 0 {
-        return Err(MorphoError::InvalidInput("PDF dosyasında sayfa yok".to_string()));
+        return Err(MorphoError::structured(
+            ErrorPayload::PdfNoPages,
+            "PDF dosyasında sayfa yok",
+        ));
     }
 
     let mut result = Vec::new();
@@ -28,35 +31,59 @@ pub fn parse_page_ranges(spec: &str, total_pages: usize) -> Result<Vec<u32>, Mor
         }
         if let Some((start_s, end_s)) = part.split_once('-') {
             let start = start_s.trim().parse::<u32>().map_err(|_| {
-                MorphoError::InvalidInput(format!("Geçersiz sayfa numarası: '{start_s}'"))
+                MorphoError::structured(
+                    ErrorPayload::PdfInvalidPageNumber {
+                        value: start_s.to_string(),
+                    },
+                    format!("Geçersiz sayfa numarası: '{start_s}'"),
+                )
             })?;
             let end = end_s.trim().parse::<u32>().map_err(|_| {
-                MorphoError::InvalidInput(format!("Geçersiz sayfa numarası: '{end_s}'"))
+                MorphoError::structured(
+                    ErrorPayload::PdfInvalidPageNumber {
+                        value: end_s.to_string(),
+                    },
+                    format!("Geçersiz sayfa numarası: '{end_s}'"),
+                )
             })?;
             if start == 0 || end == 0 || start > end || (end as usize) > total_pages {
-                return Err(MorphoError::InvalidInput(format!(
-                    "Geçersiz sayfa aralığı: '{part}' (toplam {total_pages} sayfa)"
-                )));
+                return Err(MorphoError::structured(
+                    ErrorPayload::PdfInvalidPageRange {
+                        value: part.to_string(),
+                        total: total_pages,
+                    },
+                    format!("Geçersiz sayfa aralığı: '{part}' (toplam {total_pages} sayfa)"),
+                ));
             }
             for page in start..=end {
                 result.push(page);
             }
         } else {
             let page = part.parse::<u32>().map_err(|_| {
-                MorphoError::InvalidInput(format!("Geçersiz sayfa numarası: '{part}'"))
+                MorphoError::structured(
+                    ErrorPayload::PdfInvalidPageNumber {
+                        value: part.to_string(),
+                    },
+                    format!("Geçersiz sayfa numarası: '{part}'"),
+                )
             })?;
             if page == 0 || (page as usize) > total_pages {
-                return Err(MorphoError::InvalidInput(format!(
-                    "Sayfa numarası sınır dışında: {page} (toplam {total_pages} sayfa)"
-                )));
+                return Err(MorphoError::structured(
+                    ErrorPayload::PdfPageOutOfRange {
+                        page: page as usize,
+                        total: total_pages,
+                    },
+                    format!("Sayfa numarası sınır dışında: {page} (toplam {total_pages} sayfa)"),
+                ));
             }
             result.push(page);
         }
     }
 
     if result.is_empty() {
-        return Err(MorphoError::InvalidInput(
-            "En az bir sayfa numarası veya aralığı girmelisin (ör. 1-3, 5)".to_string(),
+        return Err(MorphoError::structured(
+            ErrorPayload::PdfRangeEmpty,
+            "En az bir sayfa numarası veya aralığı girmelisin (ör. 1-3, 5)",
         ));
     }
 
@@ -65,8 +92,9 @@ pub fn parse_page_ranges(spec: &str, total_pages: usize) -> Result<Vec<u32>, Mor
 
 pub fn merge_pdfs_sync(inputs: &[PathBuf], output_path: &Path) -> Result<usize, MorphoError> {
     if inputs.len() < 2 {
-        return Err(MorphoError::InvalidInput(
-            "PDF birleştirmek için en az 2 dosya seçilmelidir".to_string(),
+        return Err(MorphoError::structured(
+            ErrorPayload::PdfMergeNeedsTwo,
+            "PDF birleştirmek için en az 2 dosya seçilmelidir",
         ));
     }
 
@@ -75,10 +103,13 @@ pub fn merge_pdfs_sync(inputs: &[PathBuf], output_path: &Path) -> Result<usize, 
         let doc = load_pdf(path)?;
         let pages: Vec<u32> = doc.get_pages().keys().copied().collect();
         if pages.is_empty() {
-            return Err(MorphoError::InvalidInput(format!(
-                "PDF boş: {}",
-                path.display()
-            )));
+            let display = path.display().to_string();
+            return Err(MorphoError::structured(
+                ErrorPayload::PdfEmptyFile {
+                    path: display.clone(),
+                },
+                format!("PDF boş: {display}"),
+            ));
         }
         pairs.push((doc, pages));
     }
@@ -92,17 +123,22 @@ pub fn split_pdf_extract_range_sync(
     output_path: &Path,
 ) -> Result<usize, MorphoError> {
     if pages_1based.is_empty() {
-        return Err(MorphoError::InvalidInput(
-            "Çıkarılacak sayfa listesi boş".to_string(),
+        return Err(MorphoError::structured(
+            ErrorPayload::PdfExtractEmpty,
+            "Çıkarılacak sayfa listesi boş",
         ));
     }
     let doc = load_pdf(input)?;
     let total = doc.get_pages().len();
     for &p in pages_1based {
         if p == 0 || (p as usize) > total {
-            return Err(MorphoError::InvalidInput(format!(
-                "Sayfa numarası sınır dışında: {p} (toplam {total} sayfa)"
-            )));
+            return Err(MorphoError::structured(
+                ErrorPayload::PdfPageOutOfRange {
+                    page: p as usize,
+                    total,
+                },
+                format!("Sayfa numarası sınır dışında: {p} (toplam {total} sayfa)"),
+            ));
         }
     }
     build_combined_pdf(vec![(doc, pages_1based.to_vec())], output_path)
@@ -117,8 +153,9 @@ pub fn split_pdf_all_pages_sync(
     let source_doc = load_pdf(input)?;
     let total = source_doc.get_pages().len();
     if total == 0 {
-        return Err(MorphoError::InvalidInput(
-            "PDF dosyasında sayfa yok".to_string(),
+        return Err(MorphoError::structured(
+            ErrorPayload::PdfNoPages,
+            "PDF dosyasında sayfa yok",
         ));
     }
 

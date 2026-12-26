@@ -2,6 +2,35 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
+import type { AppLanguage } from "../i18n/types";
+
+export type { AppLanguage };
+
+export type ErrorPayload =
+  | { code: "unsupported_format"; path: string }
+  | { code: "engine_unavailable"; engine: string }
+  | { code: "conversion_failed"; engine: string; detail: string }
+  | { code: "empty_output"; engine: string }
+  | { code: "timed_out"; engine: string; seconds: number }
+  | { code: "file_already_exists"; path: string }
+  | { code: "cancelled" }
+  | { code: "io"; path: string; detail: string }
+  | { code: "invalid_input"; detail: string }
+  | { code: "path_not_a_file"; path: string }
+  | { code: "same_source_and_target"; format: string }
+  | { code: "unsupported_conversion"; source: string; target: string }
+  | { code: "no_media_stream" }
+  | { code: "pdf_no_pages" }
+  | { code: "pdf_empty_file"; path: string }
+  | { code: "pdf_invalid_page_number"; value: string }
+  | { code: "pdf_invalid_page_range"; value: string; total: number }
+  | { code: "pdf_page_out_of_range"; page: number; total: number }
+  | { code: "pdf_range_empty" }
+  | { code: "pdf_merge_needs_two" }
+  | { code: "pdf_extract_empty" }
+  | { code: "queue_empty" }
+  | { code: "queue_already_running" }
+  | { code: "reveal_failed"; detail: string };
 
 export type FormatCategory =
   | "document"
@@ -59,6 +88,7 @@ export type MultiPagePdfMode = "subfolder" | "flat";
 export type VideoQuality = "fast" | "balanced" | "high";
 
 export interface AppConfig {
+  language: AppLanguage;
   theme: ThemeMode;
   default_output_dir: string | null;
   conflict_policy: ConflictPolicy;
@@ -93,6 +123,7 @@ export interface HistoryEntry {
   output_path: string;
   output_files: string[];
   output_count: number;
+  engine?: EngineId | null;
   engine_name: string;
   duration_ms: number;
   output_size_bytes: number;
@@ -133,6 +164,7 @@ export interface InspectedFile {
   format_label: string | null;
   targets: TargetOption[];
   error: string | null;
+  error_payload?: ErrorPayload | null;
 }
 
 export interface JobItemInput {
@@ -155,7 +187,7 @@ export type JobStatus =
       duration_ms: number;
       output_size_bytes: number;
     }
-  | { state: "failed"; error: string }
+  | { state: "failed"; error: string; error_payload?: ErrorPayload | null }
   | { state: "cancelled" };
 
 export interface JobUpdate {
@@ -296,14 +328,25 @@ export async function revealFile(path: string): Promise<void> {
   return invoke<void>("reveal_file", { path });
 }
 
-export async function pickFiles(): Promise<string[]> {
+export interface PickFilesDialogLabels {
+  title: string;
+  allSupported: string;
+  documents: string;
+  images: string;
+  video: string;
+  audio: string;
+  dataArchive: string;
+  allFiles: string;
+}
+
+export async function pickFiles(labels: PickFilesDialogLabels): Promise<string[]> {
   const selected = await open({
     multiple: true,
     directory: false,
-    title: "Dönüştürülecek dosyaları seç",
+    title: labels.title,
     filters: [
       {
-        name: "Desteklenen Tüm Dosyalar",
+        name: labels.allSupported,
         extensions: [
           "pdf", "docx", "odt", "rtf", "md", "markdown", "html", "htm", "txt",
           "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "ico",
@@ -313,37 +356,43 @@ export async function pickFiles(): Promise<string[]> {
           "zip", "gz", "tgz",
         ],
       },
-      { name: "Belgeler", extensions: ["pdf", "docx", "odt", "rtf", "md", "markdown", "html", "htm", "txt"] },
-      { name: "Görseller", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "ico"] },
-      { name: "Video", extensions: ["mp4", "mkv", "webm", "mov", "avi", "gif"] },
-      { name: "Ses", extensions: ["mp3", "wav", "flac", "ogg", "m4a", "opus"] },
-      { name: "Veri & Arşiv", extensions: ["json", "yaml", "yml", "toml", "csv", "zip", "gz", "tgz"] },
-      { name: "Tüm Dosyalar", extensions: ["*"] },
+      { name: labels.documents, extensions: ["pdf", "docx", "odt", "rtf", "md", "markdown", "html", "htm", "txt"] },
+      { name: labels.images, extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "ico"] },
+      { name: labels.video, extensions: ["mp4", "mkv", "webm", "mov", "avi", "gif"] },
+      { name: labels.audio, extensions: ["mp3", "wav", "flac", "ogg", "m4a", "opus"] },
+      { name: labels.dataArchive, extensions: ["json", "yaml", "yml", "toml", "csv", "zip", "gz", "tgz"] },
+      { name: labels.allFiles, extensions: ["*"] },
     ],
   });
   if (!selected) return [];
   return Array.isArray(selected) ? selected : [selected];
 }
 
-export async function pickPdfFiles(multiple: boolean): Promise<string[]> {
+export async function pickPdfFiles(
+  multiple: boolean,
+  labels: { title: string; filterName: string },
+): Promise<string[]> {
   const selected = await open({
     multiple,
     directory: false,
-    title: multiple ? "PDF dosyalarını seç" : "PDF dosyasını seç",
-    filters: [{ name: "PDF Belgeleri", extensions: ["pdf"] }],
+    title: labels.title,
+    filters: [{ name: labels.filterName, extensions: ["pdf"] }],
   });
   if (!selected) return [];
   return Array.isArray(selected) ? selected : [selected];
 }
 
-export async function pickImageFiles(): Promise<string[]> {
+export async function pickImageFiles(labels: {
+  title: string;
+  filterName: string;
+}): Promise<string[]> {
   const selected = await open({
     multiple: true,
     directory: false,
-    title: "Görsel dosyalarını seç",
+    title: labels.title,
     filters: [
       {
-        name: "Görseller",
+        name: labels.filterName,
         extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "ico"],
       },
     ],
@@ -352,11 +401,11 @@ export async function pickImageFiles(): Promise<string[]> {
   return Array.isArray(selected) ? selected : [selected];
 }
 
-export async function pickOutputDir(): Promise<string | null> {
+export async function pickOutputDir(title: string): Promise<string | null> {
   const selected = await open({
     multiple: false,
     directory: true,
-    title: "Çıktı klasörünü seç",
+    title,
   });
   if (!selected || Array.isArray(selected)) return null;
   return selected;

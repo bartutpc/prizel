@@ -1,5 +1,6 @@
 import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n";
 
 export interface SelectOption<T extends string | number> {
   value: T;
@@ -22,15 +23,17 @@ export function Select<T extends string | number>({
   value,
   options,
   onChange,
-  placeholder = "Seç...",
+  placeholder,
   title,
   disabled = false,
   fullWidth = false,
 }: SelectProps<T>) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [openUp, setOpenUp] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const resolvedPlaceholder = placeholder ?? t("common.selectPlaceholder");
   const selected = options.find((opt) => opt.value === value) ?? null;
 
   useEffect(() => {
@@ -84,7 +87,7 @@ export function Select<T extends string | number>({
           fullWidth ? "w-full py-2" : "min-w-[82px]"
         }`}
       >
-        <span className="truncate">{selected ? selected.label : placeholder}</span>
+        <span className="truncate">{selected ? selected.label : resolvedPlaceholder}</span>
         <ChevronDown
           className={`h-3.5 w-3.5 shrink-0 text-zinc-500 transition dark:text-zinc-400 ${
             open ? "rotate-180" : ""

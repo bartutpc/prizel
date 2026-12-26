@@ -1,4 +1,4 @@
-use crate::error::MorphoError;
+use crate::error::{ErrorPayload, MorphoError};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -325,9 +325,12 @@ pub fn detect_from_path(path: &Path) -> Result<Format, MorphoError> {
         source,
     })?;
     if !meta.is_file() {
-        return Err(MorphoError::InvalidInput(format!(
-            "Yol bir dosya değil: {display}"
-        )));
+        return Err(MorphoError::structured(
+            ErrorPayload::PathNotAFile {
+                path: display.clone(),
+            },
+            format!("Yol bir dosya değil: {display}"),
+        ));
     }
 
     let mut file = File::open(path).map_err(|source| MorphoError::Io {

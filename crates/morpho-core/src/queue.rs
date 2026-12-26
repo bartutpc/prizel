@@ -2,7 +2,7 @@ use crate::converter::{
     convert_file_with_hooks, resolve_route, ConversionOptions, ConversionRequest, ProgressCallback,
 };
 use crate::engines::{EngineId, EngineRegistry};
-use crate::error::MorphoError;
+use crate::error::{ErrorPayload, MorphoError};
 use crate::format::{detect_from_path, Format};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -45,6 +45,8 @@ pub enum JobStatus {
     },
     Failed {
         error: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error_payload: Option<ErrorPayload>,
     },
     Cancelled,
 }
@@ -153,11 +155,13 @@ pub async fn run_parallel_queue<F>(
             let source = match detect_from_path(&item.input_path) {
                 Ok(fmt) => fmt,
                 Err(err) => {
+                    let error_payload = Some(err.to_payload());
                     controller_clone.finish_job(&job_id);
                     let _ = tx.send(JobUpdate {
                         job_id,
                         status: JobStatus::Failed {
                             error: err.to_string(),
+                            error_payload,
                         },
                     });
                     return;
@@ -167,11 +171,13 @@ pub async fn run_parallel_queue<F>(
             let route = match resolve_route(source, item.target_format, &engines) {
                 Ok(r) => r,
                 Err(err) => {
+                    let error_payload = Some(err.to_payload());
                     controller_clone.finish_job(&job_id);
                     let _ = tx.send(JobUpdate {
                         job_id,
                         status: JobStatus::Failed {
                             error: err.to_string(),
+                            error_payload,
                         },
                     });
                     return;
@@ -287,6 +293,7 @@ pub async fn run_parallel_queue<F>(
                 Err(MorphoError::Cancelled) => JobStatus::Cancelled,
                 Err(err) => JobStatus::Failed {
                     error: err.to_string(),
+                    error_payload: Some(err.to_payload()),
                 },
             };
 

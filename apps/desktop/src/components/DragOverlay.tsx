@@ -1,10 +1,12 @@
 import { FileUp } from "lucide-react";
+import { useI18n } from "../i18n";
 
 interface DragOverlayProps {
   visible: boolean;
 }
 
 export function DragOverlay({ visible }: DragOverlayProps) {
+  const { t } = useI18n();
   if (!visible) return null;
 
   return (
@@ -14,10 +16,10 @@ export function DragOverlay({ visible }: DragOverlayProps) {
           <FileUp className="h-7 w-7" />
         </div>
         <p className="mt-4 text-base font-semibold text-zinc-900 dark:text-zinc-100">
-          Dosyaları buraya bırak
+          {t("convert.dragOverlayTitle")}
         </p>
         <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-          Belgeler ve görseller doğrudan dönüştürme kuyruğuna eklenir.
+          {t("convert.dragOverlaySubtitle")}
         </p>
       </div>
     </div>

@@ -1,12 +1,12 @@
 use image::{ImageFormat, Rgba, RgbaImage};
 use morpho_core::config::{
-    AppConfig, ConfigStore, ConflictPolicy, MultiPagePdfMode, ThemeMode, VideoQuality,
+    AppConfig, ConfigStore, ConflictPolicy, Language, MultiPagePdfMode, ThemeMode, VideoQuality,
 };
 use morpho_core::converter::{
     convert_file, convert_file_with_hooks, targets_for, ConversionOptions, ConversionRequest,
 };
 use morpho_core::engines::{EngineId, EngineRegistry};
-use morpho_core::error::MorphoError;
+use morpho_core::error::{ErrorPayload, MorphoError};
 use morpho_core::format::{clean_file_stem, detect_from_path, Format};
 use morpho_core::history::{HistoryEntry, HistoryStore, MAX_HISTORY_ENTRIES};
 use morpho_core::image_conv::write_images_as_pdf;
@@ -278,11 +278,13 @@ fn test_config_store_roundtrip_and_sanitization() {
 
     // Missing file returns defaults
     let def = store.load();
+    assert_eq!(def.language, Language::Auto);
     assert_eq!(def.theme, ThemeMode::Dark);
     assert_eq!(def.conflict_policy, ConflictPolicy::Rename);
     assert_eq!(def.jpeg_quality, 85);
 
     let custom = AppConfig {
+        language: Language::De,
         theme: ThemeMode::Light,
         default_output_dir: Some(dir.path().join("out")),
         conflict_policy: ConflictPolicy::Skip,
@@ -1261,4 +1263,80 @@ async fn test_full_beta_matrix_documents_images_and_multipage_pdf() {
         .collect();
     assert_eq!(completed.len(), 2);
     assert_ne!(completed[0], completed[1]);
+}
+
+#[test]
+fn language_serde_and_legacy_config_defaults_to_auto() {
+    let cases = [
+        (Language::Auto, "\"auto\""),
+        (Language::Tr, "\"tr\""),
+        (Language::En, "\"en\""),
+        (Language::Es, "\"es\""),
+        (Language::De, "\"de\""),
+        (Language::ZhCn, "\"zh-CN\""),
+    ];
+
+    for (lang, expected_json) in cases {
+        let json = serde_json::to_string(&lang).expect("serialize language");
+        assert_eq!(json, expected_json);
+        let parsed: Language = serde_json::from_str(&json).expect("deserialize language");
+        assert_eq!(parsed, lang);
+    }
+
+    // Legacy config.json without `language` field must default to Language::Auto
+    let dir = TestDir::new();
+    let config_file = dir.path().join("config.json");
+    fs::write(
+        &config_file,
+        r#"{
+            "theme": "light",
+            "conflict_policy": "overwrite",
+            "jpeg_quality": 90
+        }"#,
+    )
+    .expect("write legacy config");
+
+    let store = ConfigStore::new(dir.path().to_path_buf());
+    let loaded = store.load();
+    assert_eq!(loaded.language, Language::Auto);
+    assert_eq!(loaded.theme, ThemeMode::Light);
+    assert_eq!(loaded.conflict_policy, ConflictPolicy::Overwrite);
+    assert_eq!(loaded.jpeg_quality, 90);
+}
+
+#[test]
+fn error_payload_serialization_matches_contract() {
+    let timed_out = MorphoError::TimedOut {
+        engine: "FFmpeg".to_string(),
+        seconds: 120,
+    };
+    let val = serde_json::to_value(timed_out.to_payload()).expect("serialize timed_out");
+    assert_eq!(val["code"], "timed_out");
+    assert_eq!(val["engine"], "FFmpeg");
+    assert_eq!(val["seconds"], 120);
+
+    let exists = MorphoError::FileAlreadyExists {
+        path: "/tmp/out.pdf".to_string(),
+    };
+    let val = serde_json::to_value(exists.to_payload()).expect("serialize exists");
+    assert_eq!(val["code"], "file_already_exists");
+    assert_eq!(val["path"], "/tmp/out.pdf");
+
+    let cancelled = MorphoError::Cancelled;
+    let val = serde_json::to_value(cancelled.to_payload()).expect("serialize cancelled");
+    assert_eq!(val["code"], "cancelled");
+
+    let range_err = parse_page_ranges("2-9", 5).expect_err("range should fail");
+    let payload = range_err.to_payload();
+    assert_eq!(
+        payload,
+        ErrorPayload::PdfInvalidPageRange {
+            value: "2-9".to_string(),
+            total: 5,
+        }
+    );
+    let val = serde_json::to_value(payload).expect("serialize range_err");
+    assert_eq!(val["code"], "pdf_invalid_page_range");
+    assert_eq!(val["value"], "2-9");
+    assert_eq!(val["total"], 5);
 }

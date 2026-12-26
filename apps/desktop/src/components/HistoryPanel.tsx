@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useI18n } from "../i18n";
 import type { FormatCategory, HistoryEntry } from "../lib/tauri";
 
 interface HistoryPanelProps {
@@ -26,24 +27,6 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function formatDuration(ms: number): string {
-  if (ms < 1000) return `${ms} ms`;
-  return `${(ms / 1000).toFixed(1)} sn`;
-}
-
-function formatTimestamp(ms: number): string {
-  try {
-    return new Intl.DateTimeFormat("tr-TR", {
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(ms));
-  } catch {
-    return "";
-  }
 }
 
 function categoryBadge(category: FormatCategory): {
@@ -91,29 +74,33 @@ export function HistoryPanel({
   onRemove,
   onClear,
 }: HistoryPanelProps) {
+  const { t, getEngineName, formatDuration, formatTimestamp } = useI18n();
   const [query, setQuery] = useState("");
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return entries;
-    return entries.filter(
-      (entry) =>
+    return entries.filter((entry) => {
+      const engineLabel = getEngineName(entry.engine, entry.engine_name);
+      return (
         entry.input_name.toLowerCase().includes(q) ||
         entry.source_label.toLowerCase().includes(q) ||
         entry.target_label.toLowerCase().includes(q) ||
-        entry.engine_name.toLowerCase().includes(q),
-    );
-  }, [entries, query]);
+        entry.engine_name.toLowerCase().includes(q) ||
+        engineLabel.toLowerCase().includes(q)
+      );
+    });
+  }, [entries, getEngineName, query]);
 
   return (
     <div className="space-y-4 pb-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-            Dönüştürme Geçmişi
+            {t("history.title")}
           </h2>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Tamamlanan son 200 işlem cihazında yerel olarak saklanır.
+            {t("history.subtitle")}
           </p>
         </div>
 
@@ -124,7 +111,7 @@ export function HistoryPanel({
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            <span>Geçmişi Temizle</span>
+            <span>{t("history.clear")}</span>
           </button>
         )}
       </div>
@@ -136,7 +123,7 @@ export function HistoryPanel({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Dosya adı, format veya motor ara..."
+            placeholder={t("history.searchPlaceholder")}
             className="w-full rounded-lg border border-zinc-300 bg-white py-2 pl-9 pr-8 text-xs text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500"
           />
           {query && (
@@ -157,21 +144,22 @@ export function HistoryPanel({
             <History className="h-5 w-5" />
           </div>
           <p className="mt-3 text-sm font-medium text-zinc-800 dark:text-zinc-200">
-            Henüz tamamlanan dönüşüm yok
+            {t("history.emptyTitle")}
           </p>
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-            Dönüştürdüğün dosyalar burada otomatik olarak listelenir.
+            {t("history.emptyDesc")}
           </p>
         </div>
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-zinc-200 bg-white px-4 py-8 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-400">
-          &ldquo;{query}&rdquo; ile eşleşen kayıt bulunamadı.
+          {t("history.noMatch", { query })}
         </div>
       ) : (
         <ul className="space-y-2">
           {filtered.map((entry) => {
             const badge = categoryBadge(entry.category);
             const Icon = badge.icon;
+            const engineLabel = getEngineName(entry.engine, entry.engine_name);
             return (
               <li
                 key={entry.id}
@@ -200,12 +188,12 @@ export function HistoryPanel({
                         <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
                           {entry.target_label}
                         </span>
-                        <span>· {entry.engine_name}</span>
+                        <span>· {engineLabel}</span>
                         <span>· {formatDuration(entry.duration_ms)}</span>
                         <span>
                           ·{" "}
                           {entry.output_count > 1
-                            ? `${entry.output_count} sayfa · `
+                            ? `${t("common.pageCount", { count: entry.output_count })} · `
                             : ""}
                           {formatBytes(entry.output_size_bytes)}
                         </span>
@@ -227,13 +215,13 @@ export function HistoryPanel({
                       className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-800 transition hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
                     >
                       <FolderOpen className="h-3 w-3" />
-                      <span>Klasörde Göster</span>
+                      <span>{t("common.showInFolder")}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => onRemove(entry.id)}
-                      title="Kaydı sil"
+                      title={t("history.removeTitle")}
                       className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                     >
                       <X className="h-3.5 w-3.5" />

@@ -1,6 +1,7 @@
 import {
   Check,
   Folder,
+  Globe,
   Monitor,
   Moon,
   RefreshCw,
@@ -9,6 +10,12 @@ import {
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
+import {
+  LANGUAGE_NATIVE_NAMES,
+  useI18n,
+  type AppLanguage,
+  type TranslationKey,
+} from "../i18n";
 import type {
   AppConfig,
   ConflictPolicy,
@@ -32,29 +39,53 @@ interface SettingsPanelProps {
   onResetDefaults: () => void;
 }
 
-const THEME_OPTIONS: Array<{ value: ThemeMode; label: string; icon: typeof Moon }> = [
-  { value: "dark", label: "Koyu", icon: Moon },
-  { value: "light", label: "Açık", icon: Sun },
-  { value: "system", label: "Sistem", icon: Monitor },
+const THEME_OPTIONS: Array<{
+  value: ThemeMode;
+  labelKey: TranslationKey;
+  icon: typeof Moon;
+}> = [
+  { value: "dark", labelKey: "theme.dark", icon: Moon },
+  { value: "light", labelKey: "theme.light", icon: Sun },
+  { value: "system", labelKey: "theme.system", icon: Monitor },
 ];
 
 const CONFLICT_OPTIONS: Array<{
   value: ConflictPolicy;
-  label: string;
-  desc: string;
+  labelKey: TranslationKey;
+  descKey: TranslationKey;
 }> = [
-  { value: "rename", label: "Otomatik numaralandır", desc: "rapor_1.pdf" },
-  { value: "overwrite", label: "Üzerine yaz", desc: "Mevcut dosyayı değiştir" },
-  { value: "skip", label: "Atla", desc: "Mevcutsa hata bildirip geç" },
+  {
+    value: "rename",
+    labelKey: "settings.conflictRenameLabel",
+    descKey: "settings.conflictRenameDesc",
+  },
+  {
+    value: "overwrite",
+    labelKey: "settings.conflictOverwriteLabel",
+    descKey: "settings.conflictOverwriteDesc",
+  },
+  {
+    value: "skip",
+    labelKey: "settings.conflictSkipLabel",
+    descKey: "settings.conflictSkipDesc",
+  },
 ];
 
 const MULTIPAGE_OPTIONS: Array<{
   value: MultiPagePdfMode;
-  label: string;
-  desc: string;
+  labelKey: TranslationKey;
+  descKey: TranslationKey;
 }> = [
-  { value: "subfolder", label: "Alt klasör aç", desc: "rapor_sayfalar/sayfa_01.png" },
-  { value: "flat", label: "Aynı klasöre kaydet", desc: "rapor_sayfa_01.png" },
+  {
+    value: "subfolder",
+    labelKey: "settings.multipageSubfolderLabel",
+    descKey: "settings.multipageSubfolderDesc",
+  },
+  {
+    value: "flat",
+    labelKey: "settings.multipageFlatLabel",
+    descKey: "settings.multipageFlatDesc",
+  },
 ];
 
 export function SettingsPanel({
@@ -69,16 +100,13 @@ export function SettingsPanel({
   onCleanupTemp,
   onResetDefaults,
 }: SettingsPanelProps) {
-  const [cleanupMsg, setCleanupMsg] = useState<string | null>(null);
+  const { t, systemLocale, getEngineName, formatPercent } = useI18n();
+  const [cleanupCount, setCleanupCount] = useState<number | null>(null);
 
   const handleCleanup = async () => {
     const count = await onCleanupTemp();
-    setCleanupMsg(
-      count > 0
-        ? `${count} eski geçici klasör temizlendi.`
-        : "Temizlenecek geçici klasör yok.",
-    );
-    window.setTimeout(() => setCleanupMsg(null), 3000);
+    setCleanupCount(count);
+    window.setTimeout(() => setCleanupCount(null), 3000);
   };
 
   return (
@@ -86,32 +114,66 @@ export function SettingsPanel({
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-            Ayarlar
+            {t("settings.title")}
           </h2>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Tüm değişiklikler otomatik olarak kaydedilir.
+            {t("settings.subtitle")}
           </p>
         </div>
 
         {savedNotice && (
           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
             <Check className="h-3 w-3" />
-            <span>Kaydedildi</span>
+            <span>{t("settings.saved")}</span>
           </span>
         )}
       </div>
 
+      {/* Language */}
+      <section className="rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
+        <div className="flex items-center gap-2">
+          <Globe className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
+          <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            {t("settings.languageTitle")}
+          </h3>
+        </div>
+        <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+          {t("settings.languageDesc")}
+        </p>
+
+        <div className="mt-3">
+          <Select<AppLanguage>
+            fullWidth
+            value={config.language}
+            onChange={(language) => onUpdate({ language })}
+            options={[
+              {
+                value: "auto",
+                label: t("settings.languageAutoOption", {
+                  language: LANGUAGE_NATIVE_NAMES[systemLocale],
+                }),
+              },
+              { value: "tr", label: LANGUAGE_NATIVE_NAMES.tr },
+              { value: "en", label: LANGUAGE_NATIVE_NAMES.en },
+              { value: "es", label: LANGUAGE_NATIVE_NAMES.es },
+              { value: "de", label: LANGUAGE_NATIVE_NAMES.de },
+              { value: "zh-CN", label: LANGUAGE_NATIVE_NAMES["zh-CN"] },
+            ]}
+          />
+        </div>
+      </section>
+
       {/* Appearance */}
       <section className="rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
         <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-          Görünüm
+          {t("settings.appearanceTitle")}
         </h3>
         <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-          Arayüz temasını seç.
+          {t("settings.appearanceDesc")}
         </p>
 
         <div className="mt-3 grid grid-cols-3 gap-2">
-          {THEME_OPTIONS.map(({ value, label, icon: Icon }) => {
+          {THEME_OPTIONS.map(({ value, labelKey, icon: Icon }) => {
             const active = config.theme === value;
             return (
               <button
@@ -124,8 +186,8 @@ export function SettingsPanel({
                     : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-300 dark:hover:border-zinc-700"
                 }`}
               >
-                <Icon className="h-4 w-4" />
-                <span>{label}</span>
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{t(labelKey)}</span>
               </button>
             );
           })}
@@ -136,10 +198,10 @@ export function SettingsPanel({
       <section className="space-y-4 rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
         <div>
           <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            Çıktı &amp; Dosya Yönetimi
+            {t("settings.outputTitle")}
           </h3>
           <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-            Varsayılan hedef klasör ve dosya çakışma kuralları.
+            {t("settings.outputDesc")}
           </p>
         </div>
 
@@ -147,7 +209,7 @@ export function SettingsPanel({
           <div className="flex min-w-0 items-center gap-2">
             <Folder className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
             <span className="truncate text-xs text-zinc-800 dark:text-zinc-200">
-              {config.default_output_dir ?? "Kaynakla aynı klasör"}
+              {config.default_output_dir ?? t("common.sameAsSourceDir")}
             </span>
           </div>
           <div className="flex items-center gap-1.5">
@@ -156,13 +218,13 @@ export function SettingsPanel({
               onClick={onPickDefaultOutputDir}
               className="rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
             >
-              Klasör Seç
+              {t("common.chooseFolder")}
             </button>
             {config.default_output_dir && (
               <button
                 type="button"
                 onClick={() => onUpdate({ default_output_dir: null })}
-                title="Kaynakla aynı klasöre dön"
+                title={t("common.returnToSourceDir")}
                 className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -173,7 +235,7 @@ export function SettingsPanel({
 
         <div>
           <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
-            Aynı isimde dosya zaten varsa
+            {t("settings.conflictTitle")}
           </label>
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
             {CONFLICT_OPTIONS.map((opt) => {
@@ -190,10 +252,10 @@ export function SettingsPanel({
                   }`}
                 >
                   <p className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
-                    {opt.label}
+                    {t(opt.labelKey)}
                   </p>
                   <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {opt.desc}
+                    {t(opt.descKey)}
                   </p>
                 </button>
               );
@@ -203,7 +265,7 @@ export function SettingsPanel({
 
         <div>
           <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
-            Çok sayfalı PDF → Görsel çıktısı
+            {t("settings.multipageTitle")}
           </label>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {MULTIPAGE_OPTIONS.map((opt) => {
@@ -220,10 +282,10 @@ export function SettingsPanel({
                   }`}
                 >
                   <p className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
-                    {opt.label}
+                    {t(opt.labelKey)}
                   </p>
                   <p className="mt-0.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {opt.desc}
+                    {t(opt.descKey)}
                   </p>
                 </button>
               );
@@ -236,20 +298,20 @@ export function SettingsPanel({
       <section className="space-y-4 rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
         <div>
           <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            Dönüştürme Varsayılanları
+            {t("settings.defaultsTitle")}
           </h3>
           <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-            Görsel sıkıştırma, PDF çözünürlüğü ve zaman aşımı sınırları.
+            {t("settings.defaultsDesc")}
           </p>
         </div>
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
             <span className="font-medium text-zinc-700 dark:text-zinc-300">
-              Varsayılan JPG / Görsel → PDF kalitesi
+              {t("settings.jpegQualityLabel")}
             </span>
             <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-300">
-              %{config.jpeg_quality}
+              {formatPercent(config.jpeg_quality)}
             </span>
           </div>
           <input
@@ -262,42 +324,42 @@ export function SettingsPanel({
             className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-zinc-200 accent-indigo-600 dark:bg-zinc-800"
           />
           <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-            WebP saf Rust ile kayıpsız (lossless) olarak kaydedilir; bu ayar JPG ve Görsel → PDF için kullanılır.
+            {t("settings.jpegQualityHint")}
           </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-              Varsayılan PDF → Görsel DPI
+              {t("settings.pdfDpiLabel")}
             </label>
             <Select<number>
               fullWidth
               value={config.pdf_render_dpi}
               onChange={(dpi) => onUpdate({ pdf_render_dpi: dpi })}
               options={[
-                { value: 100, label: "100 DPI (Hızlı / küçük dosya)" },
-                { value: 150, label: "150 DPI (Dengeli — önerilen)" },
-                { value: 200, label: "200 DPI (Keskin)" },
-                { value: 300, label: "300 DPI (Baskı kalitesi)" },
+                { value: 100, label: t("settings.dpi100") },
+                { value: 150, label: t("settings.dpi150") },
+                { value: 200, label: t("settings.dpi200") },
+                { value: 300, label: t("settings.dpi300") },
               ]}
             />
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-              Harici motor zaman aşımı
+              {t("settings.timeoutLabel")}
             </label>
             <Select<number>
               fullWidth
               value={config.timeout_secs}
               onChange={(secs) => onUpdate({ timeout_secs: secs })}
               options={[
-                { value: 60, label: "60 saniye" },
-                { value: 120, label: "120 saniye (önerilen)" },
-                { value: 300, label: "300 saniye (5 dakika)" },
-                { value: 600, label: "600 saniye (10 dakika)" },
-                { value: 1800, label: "1800 saniye (30 dakika)" },
+                { value: 60, label: t("settings.timeout60") },
+                { value: 120, label: t("settings.timeout120") },
+                { value: 300, label: t("settings.timeout300") },
+                { value: 600, label: t("settings.timeout600") },
+                { value: 1800, label: t("settings.timeout1800") },
               ]}
             />
           </div>
@@ -306,33 +368,33 @@ export function SettingsPanel({
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-              Varsayılan ses bit hızı
+              {t("settings.audioBitrateLabel")}
             </label>
             <Select<number>
               fullWidth
               value={config.audio_bitrate_kbps}
               onChange={(kbps) => onUpdate({ audio_bitrate_kbps: kbps })}
               options={[
-                { value: 128, label: "128 kbps (Küçük dosya)" },
-                { value: 192, label: "192 kbps (Dengeli — önerilen)" },
-                { value: 256, label: "256 kbps (Yüksek)" },
-                { value: 320, label: "320 kbps (Maksimum)" },
+                { value: 128, label: t("settings.bitrate128") },
+                { value: 192, label: t("settings.bitrate192") },
+                { value: 256, label: t("settings.bitrate256") },
+                { value: 320, label: t("settings.bitrate320") },
               ]}
             />
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-              Varsayılan video kalitesi
+              {t("settings.videoQualityLabel")}
             </label>
             <Select<VideoQuality>
               fullWidth
               value={config.video_quality}
               onChange={(quality) => onUpdate({ video_quality: quality })}
               options={[
-                { value: "fast", label: "Hızlı (Düşük süre / boyut)" },
-                { value: "balanced", label: "Dengeli (önerilen)" },
-                { value: "high", label: "Yüksek (Maksimum netlik)" },
+                { value: "fast", label: t("settings.videoFast") },
+                { value: "balanced", label: t("settings.videoBalanced") },
+                { value: "high", label: t("settings.videoHigh") },
               ]}
             />
           </div>
@@ -340,22 +402,22 @@ export function SettingsPanel({
 
         <div>
           <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-            Eşzamanlı işlem sayısı (paralel kuyruk)
+            {t("settings.concurrencyLabel")}
           </label>
           <Select<number>
             fullWidth
             value={config.max_concurrency}
             onChange={(count) => onUpdate({ max_concurrency: count })}
             options={[
-              { value: 1, label: "1 (Sıralı mod — en düşük RAM)" },
-              { value: 2, label: "2 paralel işlem" },
-              { value: 4, label: "4 paralel işlem (önerilen)" },
-              { value: 6, label: "6 paralel işlem" },
-              { value: 8, label: "8 paralel işlem" },
+              { value: 1, label: t("settings.concurrency1") },
+              { value: 2, label: t("settings.concurrencyN", { count: 2 }) },
+              { value: 4, label: t("settings.concurrency4") },
+              { value: 6, label: t("settings.concurrencyN", { count: 6 }) },
+              { value: 8, label: t("settings.concurrencyN", { count: 8 }) },
             ]}
           />
           <p className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-            Kaynak kullanımını korumak için LibreOffice ve FFmpeg aynı anda en fazla 2 paralel işlem çalıştırır.
+            {t("settings.concurrencyHint")}
           </p>
         </div>
       </section>
@@ -365,20 +427,20 @@ export function SettingsPanel({
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              Motorlar &amp; Bakım
+              {t("settings.enginesTitle")}
             </h3>
             <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Algılanan dönüştürme motorları ve geçici dosya temizliği.
+              {t("settings.enginesDesc")}
             </p>
           </div>
           <button
             type="button"
             onClick={onRefreshEngines}
             disabled={refreshingEngines}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-200 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-200 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshingEngines ? "animate-spin" : ""}`} />
-            <span>Yeniden Tara</span>
+            <span>{t("settings.rescan")}</span>
           </button>
         </div>
 
@@ -396,10 +458,12 @@ export function SettingsPanel({
                     }`}
                   />
                   <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                    {engine.name}
+                    {getEngineName(engine.id, engine.name)}
                   </span>
                   <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {engine.available ? "Aktif" : "Bulunamadı"}
+                    {engine.available
+                      ? t("settings.engineActive")
+                      : t("settings.engineMissing")}
                   </span>
                 </div>
                 {engine.path && (
@@ -423,11 +487,13 @@ export function SettingsPanel({
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              <span>Geçici Dosyaları Temizle</span>
+              <span>{t("settings.cleanupTemp")}</span>
             </button>
-            {cleanupMsg && (
+            {cleanupCount !== null && (
               <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                {cleanupMsg}
+                {cleanupCount > 0
+                  ? t("settings.cleanupDone", { count: cleanupCount })
+                  : t("settings.cleanupNone")}
               </span>
             )}
           </div>
@@ -438,13 +504,13 @@ export function SettingsPanel({
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Varsayılanlara Sıfırla</span>
+            <span>{t("settings.resetDefaults")}</span>
           </button>
         </div>
 
         {configPath && (
           <p className="truncate pt-1 font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
-            Ayar dosyası: {configPath}
+            {t("settings.configFileLabel", { path: configPath })}
           </p>
         )}
       </section>

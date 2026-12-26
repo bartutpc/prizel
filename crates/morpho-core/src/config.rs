@@ -39,9 +39,23 @@ pub enum VideoQuality {
     High,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    Auto,
+    Tr,
+    En,
+    Es,
+    De,
+    #[serde(rename = "zh-CN")]
+    ZhCn,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
+    pub language: Language,
     pub theme: ThemeMode,
     pub default_output_dir: Option<PathBuf>,
     pub conflict_policy: ConflictPolicy,
@@ -57,6 +71,7 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
+            language: Language::Auto,
             theme: ThemeMode::Dark,
             default_output_dir: None,
             conflict_policy: ConflictPolicy::Rename,

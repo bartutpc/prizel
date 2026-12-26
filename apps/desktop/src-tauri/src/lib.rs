@@ -1,6 +1,7 @@
 use morpho_core::config::{AppConfig, ConfigStore};
 use morpho_core::converter::{inspect_file, ConversionOptions, InspectedFile};
 use morpho_core::engines::{EngineInfo, EngineRegistry};
+use morpho_core::error::ErrorPayload;
 use morpho_core::format::{clean_file_stem, detect_from_path, Format};
 use morpho_core::history::{HistoryEntry, HistoryStore};
 use morpho_core::image_conv::write_images_as_pdf;
@@ -59,23 +60,23 @@ fn get_config(state: State<'_, AppState>) -> AppConfig {
 }
 
 #[tauri::command]
-fn save_config(state: State<'_, AppState>, config: AppConfig) -> Result<AppConfig, String> {
+fn save_config(state: State<'_, AppState>, config: AppConfig) -> Result<AppConfig, ErrorPayload> {
     let saved = state
         .config_store
         .save(&config)
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| err.to_payload())?;
     let mut guard = state.config.lock().expect("config lock");
     *guard = saved.clone();
     Ok(saved)
 }
 
 #[tauri::command]
-fn reset_config(state: State<'_, AppState>) -> Result<AppConfig, String> {
+fn reset_config(state: State<'_, AppState>) -> Result<AppConfig, ErrorPayload> {
     let defaults = AppConfig::default();
     let saved = state
         .config_store
         .save(&defaults)
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| err.to_payload())?;
     let mut guard = state.config.lock().expect("config lock");
     *guard = saved.clone();
     Ok(saved)
@@ -93,15 +94,18 @@ fn get_history(state: State<'_, AppState>) -> Vec<HistoryEntry> {
 }
 
 #[tauri::command]
-fn remove_history_item(state: State<'_, AppState>, id: String) -> Result<Vec<HistoryEntry>, String> {
+fn remove_history_item(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<HistoryEntry>, ErrorPayload> {
     let guard = state.history_store.lock().expect("history lock");
-    guard.remove(&id).map_err(|err| err.to_string())
+    guard.remove(&id).map_err(|err| err.to_payload())
 }
 
 #[tauri::command]
-fn clear_history(state: State<'_, AppState>) -> Result<(), String> {
+fn clear_history(state: State<'_, AppState>) -> Result<(), ErrorPayload> {
     let guard = state.history_store.lock().expect("history lock");
-    guard.clear().map_err(|err| err.to_string())
+    guard.clear().map_err(|err| err.to_payload())
 }
 
 #[tauri::command]
@@ -110,21 +114,25 @@ fn cleanup_temp() -> usize {
 }
 
 #[tauri::command]
-async fn get_image_thumbnail(path: String) -> Result<String, String> {
+async fn get_image_thumbnail(path: String) -> Result<String, ErrorPayload> {
     tokio::task::spawn_blocking(move || {
         morpho_core::image_conv::generate_thumbnail_data_url(std::path::Path::new(&path), 96)
     })
     .await
-    .map_err(|err| err.to_string())?
-    .map_err(|err| err.to_string())
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })?
+    .map_err(|err| err.to_payload())
 }
 
 #[tauri::command]
-async fn inspect_pdf(path: String) -> Result<usize, String> {
+async fn inspect_pdf(path: String) -> Result<usize, ErrorPayload> {
     tokio::task::spawn_blocking(move || pdf_page_count(std::path::Path::new(&path)))
         .await
-        .map_err(|err| err.to_string())?
-        .map_err(|err| err.to_string())
+        .map_err(|err| ErrorPayload::InvalidInput {
+            detail: err.to_string(),
+        })?
+        .map_err(|err| err.to_payload())
 }
 
 fn sanitize_pdf_stem(name: &str, fallback: &str) -> String {
@@ -151,7 +159,7 @@ async fn pdf_merge(
     output_dir: String,
     output_name: String,
     state: State<'_, AppState>,
-) -> Result<PdfToolResult, String> {
+) -> Result<PdfToolResult, ErrorPayload> {
     let policy = state.config.lock().expect("config lock").conflict_policy;
     let paths: Vec<PathBuf> = inputs.into_iter().map(PathBuf::from).collect();
     let dir = PathBuf::from(output_dir);
@@ -159,8 +167,9 @@ async fn pdf_merge(
 
     tokio::task::spawn_blocking(move || {
         let started = Instant::now();
-        let out_path = resolve_output_path(&dir, &stem, "pdf", policy).map_err(|e| e.to_string())?;
-        let page_count = merge_pdfs_sync(&paths, &out_path).map_err(|e| e.to_string())?;
+        let out_path =
+            resolve_output_path(&dir, &stem, "pdf", policy).map_err(|e| e.to_payload())?;
+        let page_count = merge_pdfs_sync(&paths, &out_path).map_err(|e| e.to_payload())?;
         let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
         Ok(PdfToolResult {
             output_path: out_path.clone(),
@@ -172,7 +181,9 @@ async fn pdf_merge(
         })
     })
     .await
-    .map_err(|err| err.to_string())?
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })?
 }
 
 #[tauri::command]
@@ -181,7 +192,7 @@ async fn pdf_split_range(
     ranges: String,
     output_dir: Option<String>,
     state: State<'_, AppState>,
-) -> Result<PdfToolResult, String> {
+) -> Result<PdfToolResult, ErrorPayload> {
     let policy = state.config.lock().expect("config lock").conflict_policy;
     let input_path = PathBuf::from(input);
     let custom_dir = output_dir
@@ -191,16 +202,16 @@ async fn pdf_split_range(
 
     tokio::task::spawn_blocking(move || {
         let started = Instant::now();
-        let total = pdf_page_count(&input_path).map_err(|e| e.to_string())?;
-        let pages = parse_page_ranges(&ranges, total).map_err(|e| e.to_string())?;
+        let total = pdf_page_count(&input_path).map_err(|e| e.to_payload())?;
+        let pages = parse_page_ranges(&ranges, total).map_err(|e| e.to_payload())?;
         let stem = format!("{}_secilen", clean_file_stem(&input_path));
         let target_dir = custom_dir
             .or_else(|| input_path.parent().map(std::path::Path::to_path_buf))
             .unwrap_or_else(|| PathBuf::from("."));
         let out_path =
-            resolve_output_path(&target_dir, &stem, "pdf", policy).map_err(|e| e.to_string())?;
-        let page_count =
-            split_pdf_extract_range_sync(&input_path, &pages, &out_path).map_err(|e| e.to_string())?;
+            resolve_output_path(&target_dir, &stem, "pdf", policy).map_err(|e| e.to_payload())?;
+        let page_count = split_pdf_extract_range_sync(&input_path, &pages, &out_path)
+            .map_err(|e| e.to_payload())?;
         let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
         Ok(PdfToolResult {
             output_path: out_path.clone(),
@@ -212,7 +223,9 @@ async fn pdf_split_range(
         })
     })
     .await
-    .map_err(|err| err.to_string())?
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })?
 }
 
 #[tauri::command]
@@ -220,7 +233,7 @@ async fn pdf_split_all(
     input: String,
     output_dir: Option<String>,
     state: State<'_, AppState>,
-) -> Result<PdfToolResult, String> {
+) -> Result<PdfToolResult, ErrorPayload> {
     let policy = state.config.lock().expect("config lock").conflict_policy;
     let input_path = PathBuf::from(input);
     let custom_dir = output_dir
@@ -236,7 +249,7 @@ async fn pdf_split_all(
             .unwrap_or_else(|| PathBuf::from("."));
         let (subfolder, created) =
             split_pdf_all_pages_sync(&input_path, &target_dir, &stem, policy)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.to_payload())?;
         let total_size: u64 = created
             .iter()
             .filter_map(|p| fs::metadata(p).ok().map(|m| m.len()))
@@ -252,7 +265,9 @@ async fn pdf_split_all(
         })
     })
     .await
-    .map_err(|err| err.to_string())?
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })?
 }
 
 #[tauri::command]
@@ -262,7 +277,7 @@ async fn images_to_single_pdf(
     output_name: String,
     jpeg_quality: u8,
     state: State<'_, AppState>,
-) -> Result<PdfToolResult, String> {
+) -> Result<PdfToolResult, ErrorPayload> {
     let policy = state.config.lock().expect("config lock").conflict_policy;
     let paths: Vec<PathBuf> = inputs.into_iter().map(PathBuf::from).collect();
     let dir = PathBuf::from(output_dir);
@@ -270,9 +285,10 @@ async fn images_to_single_pdf(
 
     tokio::task::spawn_blocking(move || {
         let started = Instant::now();
-        let out_path = resolve_output_path(&dir, &stem, "pdf", policy).map_err(|e| e.to_string())?;
+        let out_path =
+            resolve_output_path(&dir, &stem, "pdf", policy).map_err(|e| e.to_payload())?;
         let page_count = write_images_as_pdf(&paths, &out_path, jpeg_quality)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_payload())?;
         let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
         Ok(PdfToolResult {
             output_path: out_path.clone(),
@@ -284,7 +300,9 @@ async fn images_to_single_pdf(
         })
     })
     .await
-    .map_err(|err| err.to_string())?
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })?
 }
 
 #[tauri::command]
@@ -302,15 +320,15 @@ fn start_queue(
     state: State<'_, AppState>,
     items: Vec<JobItem>,
     output_dir: Option<String>,
-) -> Result<(), String> {
+) -> Result<(), ErrorPayload> {
     if items.is_empty() {
-        return Err("Dönüştürülecek dosya seçilmedi".to_string());
+        return Err(ErrorPayload::QueueEmpty);
     }
 
     let controller = {
         let mut active = state.active_queue.lock().expect("queue lock");
         if active.is_some() {
-            return Err("Zaten çalışan bir dönüştürme kuyruğu var".to_string());
+            return Err(ErrorPayload::QueueAlreadyRunning);
         }
         let ctrl = QueueController::new();
         *active = Some(ctrl.clone());
@@ -353,10 +371,10 @@ fn start_queue(
                     output_path,
                     output_files,
                     output_count,
+                    engine,
                     engine_name,
                     duration_ms,
                     output_size_bytes,
-                    ..
                 } = &update.status
                 {
                     if let Some((input_path, Some(source_format), target_format)) =
@@ -372,7 +390,8 @@ fn start_queue(
                             engine_name.clone(),
                             *duration_ms,
                             *output_size_bytes,
-                        );
+                        )
+                        .with_engine(*engine);
                         if let Ok(store) = history_store.lock() {
                             if let Ok(updated) = store.append(entry) {
                                 let _ = app_for_updates.emit("history:updated", &updated);
@@ -413,10 +432,12 @@ fn cancel_all(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-fn reveal_file(app: AppHandle, path: String) -> Result<(), String> {
+fn reveal_file(app: AppHandle, path: String) -> Result<(), ErrorPayload> {
     app.opener()
         .reveal_item_in_dir(PathBuf::from(path))
-        .map_err(|err| format!("Dosya klasörde gösterilemedi: {err}"))
+        .map_err(|err| ErrorPayload::RevealFailed {
+            detail: err.to_string(),
+        })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

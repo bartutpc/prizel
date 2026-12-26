@@ -1,4 +1,5 @@
 import { CheckCheck, RotateCw } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { QueueRow } from "./FileList";
 
 interface QueueProgressBarProps {
@@ -14,6 +15,7 @@ export function QueueProgressBar({
   onRetryFailed,
   onClearCompleted,
 }: QueueProgressBarProps) {
+  const { t } = useI18n();
   if (rows.length === 0) return null;
 
   const total = rows.length;
@@ -33,21 +35,21 @@ export function QueueProgressBar({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-            {completed} / {total} tamamlandı
+            {t("queue.progressSummary", { completed, total })}
           </span>
           {running > 0 && (
             <span className="text-indigo-600 dark:text-indigo-400">
-              · {running} çalışıyor
+              · {t("queue.runningCount", { count: running })}
             </span>
           )}
           {failed > 0 && (
             <span className="text-red-600 dark:text-red-400">
-              · {failed} hata
+              · {t("queue.failedCount", { count: failed })}
             </span>
           )}
           {cancelled > 0 && (
             <span className="text-amber-600 dark:text-amber-400">
-              · {cancelled} iptal
+              · {t("queue.cancelledCount", { count: cancelled })}
             </span>
           )}
         </div>
@@ -61,7 +63,7 @@ export function QueueProgressBar({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
               >
                 <RotateCw className="h-3 w-3" />
-                <span>Hatalıları Tekrar Dene ({retryableCount})</span>
+                <span>{t("queue.retryFailed", { count: retryableCount })}</span>
               </button>
             )}
             {completed > 0 && (
@@ -71,7 +73,7 @@ export function QueueProgressBar({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
               >
                 <CheckCheck className="h-3 w-3" />
-                <span>Bitenleri Temizle</span>
+                <span>{t("queue.clearCompleted")}</span>
               </button>
             )}
           </div>

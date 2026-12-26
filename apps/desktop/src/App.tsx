@@ -14,6 +14,7 @@ import {
   type ToastItem,
   type ToastKind,
 } from "./components/ToastContainer";
+import { useI18n } from "./i18n";
 import {
   cancelAll,
   cancelJob,
@@ -47,6 +48,7 @@ import {
 } from "./lib/tauri";
 
 const DEFAULT_CONFIG: AppConfig = {
+  language: "auto",
   theme: "dark",
   default_output_dir: null,
   conflict_policy: "rename",
@@ -84,6 +86,7 @@ function isRowRunnable(row: QueueRow): boolean {
 }
 
 export default function App() {
+  const { t, formatError, setLanguage } = useI18n();
   const [activeTab, setActiveTab] = useState<AppTab>("convert");
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
   const [configPath, setConfigPath] = useState("");
@@ -107,9 +110,15 @@ export default function App() {
   const rowsRef = useRef<QueueRow[]>([]);
   const queueRunningRef = useRef(false);
   const mountedRef = useRef(true);
+  const i18nRef = useRef({ t, formatError });
 
   rowsRef.current = rows;
   queueRunningRef.current = queueRunning;
+  i18nRef.current = { t, formatError };
+
+  useEffect(() => {
+    setLanguage(config.language);
+  }, [config.language, setLanguage]);
 
   const dismissToast = useCallback((id: string) => {
     const timer = toastTimers.current.get(id);
@@ -162,7 +171,10 @@ export default function App() {
 
       for (const file of inspected) {
         if (file.error || !file.format || !file.format_label || !file.category) {
-          unsupported.push(`${file.file_name}: ${file.error ?? "Desteklenmeyen dosya"}`);
+          const reason = file.error_payload
+            ? formatError(file.error_payload)
+            : (file.error ?? t("errors.unsupportedGeneric"));
+          unsupported.push(`${file.file_name}: ${reason}`);
           continue;
         }
 
@@ -189,8 +201,8 @@ export default function App() {
         pushToast(
           "warning",
           unsupported.length === 1
-            ? "Desteklenmeyen dosya atlandı"
-            : `${unsupported.length} dosya desteklenmediği için atlandı`,
+            ? t("toasts.unsupportedSingle")
+            : t("toasts.unsupportedMultiple", { count: unsupported.length }),
           unsupported[0],
         );
       }
@@ -213,14 +225,17 @@ export default function App() {
           pushToast(
             "info",
             unique.length === 1
-              ? "1 dosya kuyruğa eklendi"
-              : `${unique.length} dosya kuyruğa eklendi`,
+              ? t("toasts.filesAddedSingle")
+              : t("toasts.filesAddedMultiple", { count: unique.length }),
           );
         }
       }
     },
-    [loadThumbnail, pushToast],
+    [formatError, loadThumbnail, pushToast, t],
   );
+
+  const addPathsRef = useRef(addPaths);
+  addPathsRef.current = addPaths;
 
   const runRows = useCallback(
     async (targetRows: QueueRow[]) => {
@@ -264,10 +279,10 @@ export default function App() {
       } catch (err) {
         activeRunIds.current.clear();
         setQueueRunning(false);
-        pushToast("error", "Kuyruk başlatılamadı", String(err));
+        pushToast("error", t("toasts.queueStartError"), formatError(err));
       }
     },
-    [config, outputDir, pushToast],
+    [config, formatError, outputDir, pushToast, t],
   );
 
   const handleStart = useCallback(async () => {
@@ -276,9 +291,18 @@ export default function App() {
   }, [runRows]);
 
   const handlePickFiles = useCallback(async () => {
-    const selected = await pickFiles();
+    const selected = await pickFiles({
+      title: t("dialogs.pickFilesTitle"),
+      allSupported: t("dialogs.filterAllSupported"),
+      documents: t("dialogs.filterDocuments"),
+      images: t("dialogs.filterImages"),
+      video: t("dialogs.filterVideo"),
+      audio: t("dialogs.filterAudio"),
+      dataArchive: t("dialogs.filterDataArchive"),
+      allFiles: t("dialogs.filterAllFiles"),
+    });
     await addPaths(selected);
-  }, [addPaths]);
+  }, [addPaths, t]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -332,7 +356,7 @@ export default function App() {
         if (active) setDragging(isOver);
       },
       onDrop: (paths) => {
-        if (active) void addPaths(paths);
+        if (active) void addPathsRef.current(paths);
       },
     }).then((unlisten) => {
       if (active) cleanups.push(unlisten);
@@ -377,23 +401,32 @@ export default function App() {
 
       if (finishedRows.length === 0) return;
 
+      const tr = i18nRef.current.t;
       if (failedCount === 0 && cancelledCount === 0) {
         pushToast(
           "success",
           completedCount === 1
-            ? "Dönüştürme tamamlandı"
-            : `${completedCount} dosya dönüştürüldü`,
+            ? tr("toasts.queueDoneSingle")
+            : tr("toasts.queueDoneMultiple", { count: completedCount }),
         );
       } else if (failedCount > 0) {
         pushToast(
           "warning",
-          `${completedCount} tamamlandı, ${failedCount} hata`,
-          cancelledCount > 0 ? `${cancelledCount} iş iptal edildi.` : undefined,
+          tr("toasts.queueDoneWithErrors", {
+            completed: completedCount,
+            failed: failedCount,
+          }),
+          cancelledCount > 0
+            ? tr("toasts.queueCancelledNote", { count: cancelledCount })
+            : undefined,
         );
       } else {
         pushToast(
           "info",
-          `${completedCount} tamamlandı, ${cancelledCount} iptal edildi`,
+          tr("toasts.queueDoneWithCancelled", {
+            completed: completedCount,
+            cancelled: cancelledCount,
+          }),
         );
       }
     }).then((unlisten) => {
@@ -405,7 +438,7 @@ export default function App() {
       active = false;
       for (const cleanup of cleanups) cleanup();
     };
-  }, [addPaths, pushToast]);
+  }, [pushToast]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -463,7 +496,7 @@ export default function App() {
       setConfig(saved);
       flashSaved();
     } catch (err) {
-      pushToast("error", "Ayarlar kaydedilemedi", String(err));
+      pushToast("error", t("toasts.configSaveError"), formatError(err));
     }
   };
 
@@ -479,9 +512,9 @@ export default function App() {
       setConfig(saved);
       setOutputDir(saved.default_output_dir);
       flashSaved();
-      pushToast("success", "Ayarlar varsayılana sıfırlandı");
+      pushToast("success", t("toasts.configResetSuccess"));
     } catch (err) {
-      pushToast("error", "Ayarlar sıfırlanamadı", String(err));
+      pushToast("error", t("toasts.configResetError"), formatError(err));
     }
   };
 
@@ -509,7 +542,7 @@ export default function App() {
           }),
         );
       }
-      pushToast("info", "Motor listesi güncellendi");
+      pushToast("info", t("toasts.enginesRefreshed"));
     } finally {
       setRefreshingEngines(false);
     }
@@ -523,7 +556,7 @@ export default function App() {
           return row;
         }
         const supported = row.targets.some(
-          (t) => t.format === target && t.available,
+          (opt) => opt.format === target && opt.available,
         );
         if (!supported) return row;
         updated += 1;
@@ -537,7 +570,10 @@ export default function App() {
     if (updated > 0) {
       pushToast(
         "info",
-        `${updated} dosyanın hedefi ${target.toUpperCase()} olarak ayarlandı`,
+        t("toasts.bulkTargetUpdated", {
+          count: updated,
+          format: target.toUpperCase(),
+        }),
       );
     }
   };
@@ -604,7 +640,7 @@ export default function App() {
       const updated = await removeHistoryItem(id);
       setHistory(updated);
     } catch (err) {
-      pushToast("error", "Geçmiş kaydı silinemedi", String(err));
+      pushToast("error", t("toasts.historyRemoveError"), formatError(err));
     }
   };
 
@@ -612,9 +648,9 @@ export default function App() {
     try {
       await clearHistory();
       setHistory([]);
-      pushToast("success", "Dönüştürme geçmişi temizlendi");
+      pushToast("success", t("toasts.historyCleared"));
     } catch (err) {
-      pushToast("error", "Geçmiş temizlenemedi", String(err));
+      pushToast("error", t("toasts.historyClearError"), formatError(err));
     }
   };
 
@@ -623,25 +659,25 @@ export default function App() {
     pushToast(
       "info",
       count > 0
-        ? `${count} eski geçici klasör temizlendi`
-        : "Temizlenecek geçici klasör yok",
+        ? t("settings.cleanupDone", { count })
+        : t("settings.cleanupNone"),
     );
     return count;
   };
 
   const handlePickOutputDir = async () => {
-    const dir = await pickOutputDir();
+    const dir = await pickOutputDir(t("dialogs.pickOutputDirTitle"));
     if (dir) setOutputDir(dir);
   };
 
   const handlePickDefaultOutputDir = async () => {
-    const dir = await pickOutputDir();
+    const dir = await pickOutputDir(t("dialogs.pickOutputDirTitle"));
     if (dir) await handleUpdateConfig({ default_output_dir: dir });
   };
 
   const handleReveal = (path: string) => {
     void revealFile(path).catch((err) =>
-      pushToast("error", "Klasörde gösterilemedi", String(err)),
+      pushToast("error", t("toasts.revealError"), formatError(err)),
     );
   };
 
@@ -665,10 +701,10 @@ export default function App() {
               <>
                 <div className="mb-4">
                   <h1 className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-                    Dönüştür
+                    {t("convert.title")}
                   </h1>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Belge, görsel, video, ses, veri ve arşiv dosyalarını yerel olarak dönüştür.
+                    {t("convert.subtitle")}
                   </p>
                 </div>
 
@@ -805,10 +841,10 @@ export default function App() {
               <div className="flex min-w-0 items-center gap-2">
                 <Folder className="h-4 w-4 shrink-0 text-zinc-400 dark:text-zinc-500" />
                 <span
-                  title={outputDir ?? "Her dosya kendi klasörüne kaydedilir"}
+                  title={outputDir ?? t("convert.outputDirTooltip")}
                   className="max-w-[200px] truncate text-xs text-zinc-700 dark:text-zinc-300 sm:max-w-[320px]"
                 >
-                  {outputDir ?? "Kaynakla aynı klasör"}
+                  {outputDir ?? t("common.sameAsSourceDir")}
                 </span>
                 <button
                   type="button"
@@ -816,14 +852,14 @@ export default function App() {
                   disabled={queueRunning}
                   className="rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-800 transition hover:border-zinc-300 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
-                  Klasör Seç
+                  {t("common.chooseFolder")}
                 </button>
                 {outputDir && (
                   <button
                     type="button"
                     onClick={() => setOutputDir(null)}
                     disabled={queueRunning}
-                    title="Kaynakla aynı klasöre dön"
+                    title={t("common.returnToSourceDir")}
                     className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
@@ -839,7 +875,7 @@ export default function App() {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    <span>Temizle</span>
+                    <span>{t("common.clear")}</span>
                   </button>
                 )}
 
@@ -850,7 +886,7 @@ export default function App() {
                     className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-500"
                   >
                     <Square className="h-3.5 w-3.5 fill-current" />
-                    <span>İptal Et</span>
+                    <span>{t("common.cancel")}</span>
                   </button>
                 ) : (
                   <button
@@ -862,8 +898,8 @@ export default function App() {
                     <Play className="h-3.5 w-3.5 fill-current" />
                     <span>
                       {runnableCount > 0
-                        ? `Dönüştür (${runnableCount})`
-                        : "Dönüştür"}
+                        ? t("convert.startWithCount", { count: runnableCount })
+                        : t("convert.start")}
                     </span>
                   </button>
                 )}

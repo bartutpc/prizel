@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "../i18n";
 import {
   imagesToSinglePdf,
   inspectPdf,
@@ -58,6 +59,7 @@ export function PdfToolsPanel({
   onReveal,
   onNotify,
 }: PdfToolsPanelProps) {
+  const { t, formatError, formatDuration, formatPercent } = useI18n();
   const [mode, setMode] = useState<PdfMode>("merge");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PdfToolResult | null>(null);
@@ -95,7 +97,10 @@ export function PdfToolsPanel({
   };
 
   const handleAddMerge = async () => {
-    const picked = await pickPdfFiles(true);
+    const picked = await pickPdfFiles(true, {
+      title: t("dialogs.pickPdfMultiTitle"),
+      filterName: t("dialogs.filterPdf"),
+    });
     if (picked.length === 0) return;
     setResult(null);
     setMergeFiles((prev) => {
@@ -105,7 +110,10 @@ export function PdfToolsPanel({
   };
 
   const handlePickSplitPdf = async () => {
-    const picked = await pickPdfFiles(false);
+    const picked = await pickPdfFiles(false, {
+      title: t("dialogs.pickPdfSingleTitle"),
+      filterName: t("dialogs.filterPdf"),
+    });
     if (picked.length === 0) return;
     const path = picked[0];
     setSplitFile(path);
@@ -116,12 +124,15 @@ export function PdfToolsPanel({
       setSplitPageCount(pages);
       setSplitRanges(pages > 1 ? `1-${Math.min(2, pages)}` : "1");
     } catch (err) {
-      onNotify("error", "PDF okunamadı", String(err));
+      onNotify("error", t("pdfTools.toastReadError"), formatError(err));
     }
   };
 
   const handleAddImages = async () => {
-    const picked = await pickImageFiles();
+    const picked = await pickImageFiles({
+      title: t("dialogs.pickImagesTitle"),
+      filterName: t("dialogs.filterImages"),
+    });
     if (picked.length === 0) return;
     setResult(null);
     setImageFiles((prev) => {
@@ -138,9 +149,9 @@ export function PdfToolsPanel({
     try {
       const res = await pdfMerge(mergeFiles, outDir, mergeName);
       setResult(res);
-      onNotify("success", `PDF birleştirildi (${res.page_count} sayfa)`);
+      onNotify("success", t("pdfTools.toastMerged", { count: res.page_count }));
     } catch (err) {
-      onNotify("error", "Birleştirme başarısız", String(err));
+      onNotify("error", t("pdfTools.toastMergeError"), formatError(err));
     } finally {
       setBusy(false);
     }
@@ -159,11 +170,11 @@ export function PdfToolsPanel({
       onNotify(
         "success",
         splitMode === "range"
-          ? `${res.page_count} sayfa çıkarıldı`
-          : `${res.output_count} ayrı PDF oluşturuldu`,
+          ? t("pdfTools.toastExtracted", { count: res.page_count })
+          : t("pdfTools.toastSplitAll", { count: res.output_count }),
       );
     } catch (err) {
-      onNotify("error", "Bölme başarısız", String(err));
+      onNotify("error", t("pdfTools.toastSplitError"), formatError(err));
     } finally {
       setBusy(false);
     }
@@ -182,9 +193,12 @@ export function PdfToolsPanel({
         imagesQuality,
       );
       setResult(res);
-      onNotify("success", `${res.page_count} sayfalık PDF oluşturuldu`);
+      onNotify(
+        "success",
+        t("pdfTools.toastImagesCreated", { count: res.page_count }),
+      );
     } catch (err) {
-      onNotify("error", "PDF oluşturulamadı", String(err));
+      onNotify("error", t("pdfTools.toastImagesError"), formatError(err));
     } finally {
       setBusy(false);
     }
@@ -194,19 +208,19 @@ export function PdfToolsPanel({
     <div className="space-y-4 pb-6">
       <div>
         <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-          PDF Araçları
+          {t("pdfTools.title")}
         </h2>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          %100 saf Rust ile harici araç gerektirmeden birleştir, böl veya görselleri tek PDF yap.
+          {t("pdfTools.subtitle")}
         </p>
       </div>
 
       {/* Mode Switcher */}
       <div className="grid grid-cols-3 gap-2 rounded-xl border border-zinc-200/90 bg-white p-1.5 dark:border-zinc-800/80 dark:bg-[#111114]">
         {[
-          { id: "merge" as PdfMode, label: "PDF Birleştir", icon: FileStack },
-          { id: "split" as PdfMode, label: "PDF Böl / Ayır", icon: Scissors },
-          { id: "images" as PdfMode, label: "Görseller → PDF", icon: ImageIcon },
+          { id: "merge" as PdfMode, label: t("pdfTools.modeMerge"), icon: FileStack },
+          { id: "split" as PdfMode, label: t("pdfTools.modeSplit"), icon: Scissors },
+          { id: "images" as PdfMode, label: t("pdfTools.modeImages"), icon: ImageIcon },
         ].map(({ id, label, icon: Icon }) => {
           const active = mode === id;
           return (
@@ -236,10 +250,10 @@ export function PdfToolsPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                Birleştirilecek PDF Sırası
+                {t("pdfTools.mergeTitle")}
               </h3>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                En az 2 PDF ekle; yukarı/aşağı oklarla sıralamayı değiştir.
+                {t("pdfTools.mergeDesc")}
               </p>
             </div>
             <button
@@ -248,7 +262,7 @@ export function PdfToolsPanel({
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
             >
               <FilePlus2 className="h-3.5 w-3.5" />
-              <span>PDF Ekle</span>
+              <span>{t("pdfTools.addPdf")}</span>
             </button>
           </div>
 
@@ -303,7 +317,7 @@ export function PdfToolsPanel({
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Çıktı dosya adı
+                {t("pdfTools.outputFileName")}
               </label>
               <input
                 type="text"
@@ -315,23 +329,23 @@ export function PdfToolsPanel({
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Çıktı klasörü
+                {t("pdfTools.outputDir")}
               </label>
               <div className="flex items-center gap-2">
                 <span className="flex-1 truncate rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
-                  {mergeOutDir ?? "İlk PDF ile aynı klasör"}
+                  {mergeOutDir ?? t("pdfTools.mergeSameDir")}
                 </span>
                 <button
                   type="button"
                   onClick={() => {
-                    void pickOutputDir().then((d) => {
+                    void pickOutputDir(t("dialogs.pickOutputDirTitle")).then((d) => {
                       if (d) setMergeOutDir(d);
                     });
                   }}
                   className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
                   <Folder className="h-3.5 w-3.5" />
-                  <span>Seç</span>
+                  <span>{t("common.choose")}</span>
                 </button>
               </div>
             </div>
@@ -349,7 +363,7 @@ export function PdfToolsPanel({
               ) : (
                 <Play className="h-3.5 w-3.5 fill-current" />
               )}
-              <span>Birleştir ({mergeFiles.length})</span>
+              <span>{t("pdfTools.mergeAction", { count: mergeFiles.length })}</span>
             </button>
           </div>
         </section>
@@ -361,16 +375,16 @@ export function PdfToolsPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                Kaynak PDF
+                {t("pdfTools.splitSourceTitle")}
               </h3>
               <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
-                {splitFile ? baseName(splitFile) : "Bölünecek PDF dosyasını seç."}
+                {splitFile ? baseName(splitFile) : t("pdfTools.splitSourceEmpty")}
               </p>
             </div>
             <div className="flex items-center gap-2">
               {splitPageCount !== null && (
                 <span className="rounded-full border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
-                  {splitPageCount} sayfa
+                  {t("common.pageCount", { count: splitPageCount })}
                 </span>
               )}
               <button
@@ -379,15 +393,15 @@ export function PdfToolsPanel({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
               >
                 <FileText className="h-3.5 w-3.5" />
-                <span>PDF Seç</span>
+                <span>{t("pdfTools.pickPdf")}</span>
               </button>
             </div>
           </div>
 
           <div className="grid gap-2 sm:grid-cols-2">
             {[
-              { id: "range" as SplitMode, label: "Sayfa aralığı çıkar", desc: "Ör. 1-3, 5 → tek PDF" },
-              { id: "all" as SplitMode, label: "Her sayfayı ayrı PDF yap", desc: "sayfa_01.pdf, sayfa_02.pdf..." },
+              { id: "range" as SplitMode, label: t("pdfTools.splitRangeTitle"), desc: t("pdfTools.splitRangeDesc") },
+              { id: "all" as SplitMode, label: t("pdfTools.splitAllTitle"), desc: t("pdfTools.splitAllDesc") },
             ].map((opt) => {
               const active = splitMode === opt.id;
               return (
@@ -415,13 +429,13 @@ export function PdfToolsPanel({
           {splitMode === "range" && (
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Sayfa aralığı
+                {t("pdfTools.splitRangeLabel")}
               </label>
               <input
                 type="text"
                 value={splitRanges}
                 onChange={(e) => setSplitRanges(e.target.value)}
-                placeholder="Ör. 1-3, 5"
+                placeholder={t("pdfTools.splitRangePlaceholder")}
                 className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 font-mono text-xs text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
               />
             </div>
@@ -429,23 +443,23 @@ export function PdfToolsPanel({
 
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-              Çıktı klasörü
+              {t("pdfTools.outputDir")}
             </label>
             <div className="flex items-center gap-2">
               <span className="flex-1 truncate rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
-                {splitOutDir ?? "Kaynak PDF ile aynı klasör"}
+                {splitOutDir ?? t("pdfTools.splitSameDir")}
               </span>
               <button
                 type="button"
                 onClick={() => {
-                  void pickOutputDir().then((d) => {
+                  void pickOutputDir(t("dialogs.pickOutputDirTitle")).then((d) => {
                     if (d) setSplitOutDir(d);
                   });
                 }}
                 className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
               >
                 <Folder className="h-3.5 w-3.5" />
-                <span>Seç</span>
+                <span>{t("common.choose")}</span>
               </button>
             </div>
           </div>
@@ -462,7 +476,11 @@ export function PdfToolsPanel({
               ) : (
                 <Scissors className="h-3.5 w-3.5" />
               )}
-              <span>{splitMode === "range" ? "Sayfaları Çıkar" : "Tüm Sayfaları Böl"}</span>
+              <span>
+                {splitMode === "range"
+                  ? t("pdfTools.splitActionRange")
+                  : t("pdfTools.splitActionAll")}
+              </span>
             </button>
           </div>
         </section>
@@ -474,10 +492,10 @@ export function PdfToolsPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                Görsellerden Tek PDF Oluştur
+                {t("pdfTools.imagesTitle")}
               </h3>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Her görsel bir sayfa olur; şeffaf alanlar beyaz arka planla birleştirilir.
+                {t("pdfTools.imagesDesc")}
               </p>
             </div>
             <button
@@ -486,7 +504,7 @@ export function PdfToolsPanel({
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
             >
               <ImageIcon className="h-3.5 w-3.5" />
-              <span>Görsel Ekle</span>
+              <span>{t("pdfTools.addImages")}</span>
             </button>
           </div>
 
@@ -541,7 +559,7 @@ export function PdfToolsPanel({
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Çıktı dosya adı
+                {t("pdfTools.outputFileName")}
               </label>
               <input
                 type="text"
@@ -553,23 +571,23 @@ export function PdfToolsPanel({
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Çıktı klasörü
+                {t("pdfTools.outputDir")}
               </label>
               <div className="flex items-center gap-2">
                 <span className="flex-1 truncate rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
-                  {imagesOutDir ?? "İlk görselle aynı klasör"}
+                  {imagesOutDir ?? t("pdfTools.imagesSameDir")}
                 </span>
                 <button
                   type="button"
                   onClick={() => {
-                    void pickOutputDir().then((d) => {
+                    void pickOutputDir(t("dialogs.pickOutputDirTitle")).then((d) => {
                       if (d) setImagesOutDir(d);
                     });
                   }}
                   className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
                   <Folder className="h-3.5 w-3.5" />
-                  <span>Seç</span>
+                  <span>{t("common.choose")}</span>
                 </button>
               </div>
             </div>
@@ -578,10 +596,10 @@ export function PdfToolsPanel({
           <div className="space-y-1">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-zinc-700 dark:text-zinc-300">
-                Gömülü görsel kalitesi
+                {t("pdfTools.embeddedQuality")}
               </span>
               <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-300">
-                %{imagesQuality}
+                {formatPercent(imagesQuality)}
               </span>
             </div>
             <input
@@ -607,7 +625,7 @@ export function PdfToolsPanel({
               ) : (
                 <Play className="h-3.5 w-3.5 fill-current" />
               )}
-              <span>PDF Oluştur ({imageFiles.length})</span>
+              <span>{t("pdfTools.createPdfAction", { count: imageFiles.length })}</span>
             </button>
           </div>
         </section>
@@ -621,12 +639,12 @@ export function PdfToolsPanel({
             <div className="min-w-0">
               <p className="font-semibold">
                 {result.output_count > 1
-                  ? `${result.output_count} PDF dosyası oluşturuldu`
-                  : `${result.page_count} sayfalık PDF hazır`}
+                  ? t("pdfTools.resultFilesCreated", { count: result.output_count })
+                  : t("pdfTools.resultPagesReady", { count: result.page_count })}
               </p>
               <p className="truncate text-[11px] opacity-85">
                 {result.output_path} · {formatBytes(result.output_size_bytes)} ·{" "}
-                {result.duration_ms} ms
+                {formatDuration(result.duration_ms)}
               </p>
             </div>
           </div>
@@ -637,7 +655,7 @@ export function PdfToolsPanel({
             className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-white/80 px-3 py-1.5 font-medium text-emerald-800 transition hover:bg-white dark:bg-zinc-900 dark:text-emerald-300 dark:hover:bg-zinc-800"
           >
             <FolderOpen className="h-3.5 w-3.5" />
-            <span>Klasörde Göster</span>
+            <span>{t("common.showInFolder")}</span>
           </button>
         </div>
       )}

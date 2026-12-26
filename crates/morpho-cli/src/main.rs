@@ -45,7 +45,7 @@ impl From<CliVideoQuality> for VideoQuality {
 }
 
 #[derive(Parser)]
-#[command(name = "morpho", version, about = "Morpho yerel dosya dönüştürücü (v0.4-beta)")]
+#[command(name = "morpho", version, about = "Morpho yerel dosya dönüştürücü (v0.4.1-beta)")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,

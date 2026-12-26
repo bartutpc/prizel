@@ -3,7 +3,7 @@ use crate::branding::DEFAULT_TIMEOUT_SECS;
 use crate::config::{AppConfig, ConflictPolicy, MultiPagePdfMode, VideoQuality};
 use crate::data_conv::convert_data_sync;
 use crate::engines::{EngineId, EngineRegistry};
-use crate::error::MorphoError;
+use crate::error::{ErrorPayload, MorphoError};
 use crate::format::{clean_file_stem, detect_from_path, Format, FormatCategory};
 use crate::image_conv::convert_image_sync;
 use crate::paths::{move_file_cross_fs, resolve_output_path, TempJobDir};
@@ -79,6 +79,8 @@ pub struct InspectedFile {
     pub format_label: Option<String>,
     pub targets: Vec<TargetOption>,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_payload: Option<ErrorPayload>,
 }
 
 #[derive(Debug, Clone)]
@@ -123,17 +125,22 @@ pub fn inspect_file(path: &Path, engines: &EngineRegistry) -> InspectedFile {
             format_label: Some(format.label().to_string()),
             targets: targets_for(format, engines),
             error: None,
+            error_payload: None,
         },
-        Err(err) => InspectedFile {
-            path: path.to_path_buf(),
-            file_name,
-            size_bytes,
-            category: None,
-            format: None,
-            format_label: None,
-            targets: Vec::new(),
-            error: Some(err.to_string()),
-        },
+        Err(err) => {
+            let payload = err.to_payload();
+            InspectedFile {
+                path: path.to_path_buf(),
+                file_name,
+                size_bytes,
+                category: None,
+                format: None,
+                format_label: None,
+                targets: Vec::new(),
+                error: Some(err.to_string()),
+                error_payload: Some(payload),
+            }
+        }
     }
 }
 
@@ -278,21 +285,29 @@ pub fn resolve_route(
     engines: &EngineRegistry,
 ) -> Result<TargetOption, MorphoError> {
     if source == target {
-        return Err(MorphoError::InvalidInput(format!(
-            "Kaynak ve hedef format aynı olamaz ({})",
-            source.label()
-        )));
+        return Err(MorphoError::structured(
+            ErrorPayload::SameSourceAndTarget {
+                format: source.label().to_string(),
+            },
+            format!("Kaynak ve hedef format aynı olamaz ({})", source.label()),
+        ));
     }
 
     let opt = targets_for(source, engines)
         .into_iter()
         .find(|t| t.format == target)
         .ok_or_else(|| {
-            MorphoError::InvalidInput(format!(
-                "{} → {} dönüşümü bu sürümde desteklenmiyor",
-                source.label(),
-                target.label()
-            ))
+            MorphoError::structured(
+                ErrorPayload::UnsupportedConversion {
+                    source: source.label().to_string(),
+                    target: target.label().to_string(),
+                },
+                format!(
+                    "{} → {} dönüşümü bu sürümde desteklenmiyor",
+                    source.label(),
+                    target.label()
+                ),
+            )
         })?;
 
     if !opt.available {
@@ -1104,14 +1119,15 @@ async fn run_ffmpeg(
 
     if !output.status.success() {
         let raw_detail = combine_process_output(&output.stderr, &output.stdout);
-        let detail = if raw_detail.contains("Output file does not contain any stream") {
-            "Girdi dosyasında dönüştürülecek ses veya video akışı bulunamadı".to_string()
-        } else {
-            raw_detail
-        };
+        if raw_detail.contains("Output file does not contain any stream") {
+            return Err(MorphoError::structured(
+                ErrorPayload::NoMediaStream,
+                "Girdi dosyasında dönüştürülecek ses veya video akışı bulunamadı",
+            ));
+        }
         return Err(MorphoError::ConversionFailed {
             engine: EngineId::Ffmpeg.display_name().to_string(),
-            detail,
+            detail: raw_detail,
         });
     }
 

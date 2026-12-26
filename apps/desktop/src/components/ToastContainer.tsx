@@ -1,4 +1,5 @@
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from "lucide-react";
+import { useI18n } from "../i18n";
 
 export type ToastKind = "success" | "error" | "warning" | "info";
 
@@ -41,6 +42,7 @@ const STYLE_BY_KIND: Record<
 };
 
 export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
+  const { t } = useI18n();
   if (toasts.length === 0) return null;
 
   return (
@@ -68,6 +70,8 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
             <button
               type="button"
               onClick={() => onDismiss(toast.id)}
+              title={t("common.dismiss")}
+              aria-label={t("common.dismiss")}
               className="rounded p-0.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
             >
               <X className="h-3.5 w-3.5" />

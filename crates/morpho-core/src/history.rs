@@ -1,3 +1,4 @@
+use crate::engines::EngineId;
 use crate::error::MorphoError;
 use crate::format::{Format, FormatCategory};
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,8 @@ pub struct HistoryEntry {
     pub output_path: PathBuf,
     pub output_files: Vec<PathBuf>,
     pub output_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<EngineId>,
     pub engine_name: String,
     pub duration_ms: u64,
     pub output_size_bytes: u64,
@@ -62,10 +65,16 @@ impl HistoryEntry {
             output_path,
             output_files,
             output_count,
+            engine: None,
             engine_name,
             duration_ms,
             output_size_bytes,
         }
+    }
+
+    pub fn with_engine(mut self, engine: EngineId) -> Self {
+        self.engine = Some(engine);
+        self
     }
 }
 

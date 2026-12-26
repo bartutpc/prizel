@@ -8,6 +8,7 @@ import {
   Sun,
 } from "lucide-react";
 import type { ThemeMode } from "../lib/tauri";
+import { useI18n, type TranslationKey } from "../i18n";
 
 export type AppTab = "convert" | "pdf_tools" | "history" | "settings";
 
@@ -20,17 +21,17 @@ interface SidebarProps {
   onCycleTheme: () => void;
 }
 
-const THEME_META: Record<ThemeMode, { label: string; icon: typeof Moon }> = {
-  dark: { label: "Koyu tema", icon: Moon },
-  light: { label: "Açık tema", icon: Sun },
-  system: { label: "Sistem teması", icon: Monitor },
+const THEME_META: Record<ThemeMode, { labelKey: TranslationKey; icon: typeof Moon }> = {
+  dark: { labelKey: "nav.themeDark", icon: Moon },
+  light: { labelKey: "nav.themeLight", icon: Sun },
+  system: { labelKey: "nav.themeSystem", icon: Monitor },
 };
 
-const NAV_ITEMS: Array<{ id: AppTab; label: string; icon: typeof ArrowLeftRight }> = [
-  { id: "convert", label: "Dönüştür", icon: ArrowLeftRight },
-  { id: "pdf_tools", label: "PDF Araçları", icon: FileStack },
-  { id: "history", label: "Geçmiş", icon: History },
-  { id: "settings", label: "Ayarlar", icon: Settings },
+const NAV_ITEMS: Array<{ id: AppTab; labelKey: TranslationKey; icon: typeof ArrowLeftRight }> = [
+  { id: "convert", labelKey: "nav.convert", icon: ArrowLeftRight },
+  { id: "pdf_tools", labelKey: "nav.pdfTools", icon: FileStack },
+  { id: "history", labelKey: "nav.history", icon: History },
+  { id: "settings", labelKey: "nav.settings", icon: Settings },
 ];
 
 export function Sidebar({
@@ -41,8 +42,10 @@ export function Sidebar({
   onTabChange,
   onCycleTheme,
 }: SidebarProps) {
+  const { t } = useI18n();
   const themeMeta = THEME_META[theme];
   const ThemeIcon = themeMeta.icon;
+  const themeLabel = t(themeMeta.labelKey);
 
   const badgeFor = (id: AppTab): number => {
     if (id === "convert") return queueCount;
@@ -63,21 +66,22 @@ export function Sidebar({
               Morpho
             </span>
             <span className="font-mono text-[10px] font-medium text-zinc-400 dark:text-zinc-500">
-              v0.4-beta
+              v0.4.1-beta
             </span>
           </div>
         </div>
 
         <nav className="flex flex-1 flex-col gap-1">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+          {NAV_ITEMS.map(({ id, labelKey, icon: Icon }) => {
             const active = activeTab === id;
             const badge = badgeFor(id);
+            const label = t(labelKey);
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => onTabChange(id)}
-                className={`group relative flex items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium transition ${
+                className={`group relative flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium transition ${
                   active
                     ? "bg-zinc-100 text-zinc-950 dark:bg-zinc-800/80 dark:text-zinc-50"
                     : "text-zinc-600 hover:bg-zinc-100/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/40 dark:hover:text-zinc-200"
@@ -86,19 +90,19 @@ export function Sidebar({
                 {active && (
                   <span className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-indigo-500" />
                 )}
-                <span className="flex items-center gap-2.5">
+                <span className="flex min-w-0 items-center gap-2.5">
                   <Icon
-                    className={`h-4 w-4 ${
+                    className={`h-4 w-4 shrink-0 ${
                       active
                         ? "text-indigo-600 dark:text-indigo-400"
                         : "text-zinc-400 group-hover:text-zinc-600 dark:text-zinc-500 dark:group-hover:text-zinc-300"
                     }`}
                   />
-                  <span>{label}</span>
+                  <span className="truncate">{label}</span>
                 </span>
                 {badge > 0 && (
                   <span
-                    className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none ${
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none ${
                       active
                         ? "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
                         : "bg-zinc-200/80 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
@@ -114,15 +118,15 @@ export function Sidebar({
 
         <div className="mt-4 space-y-2.5 border-t border-zinc-200/80 pt-3.5 dark:border-zinc-800/80">
           <div className="space-y-1.5 px-2 text-[11px] text-zinc-500">
-            <div className="flex items-center justify-between">
-              <span>Dosya ekle</span>
-              <kbd className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate">{t("nav.shortcutAddFiles")}</span>
+              <kbd className="shrink-0 rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
                 Ctrl+O
               </kbd>
             </div>
-            <div className="flex items-center justify-between">
-              <span>Dönüştür</span>
-              <kbd className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate">{t("nav.shortcutConvert")}</span>
+              <kbd className="shrink-0 rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
                 Ctrl+↵
               </kbd>
             </div>
@@ -131,12 +135,12 @@ export function Sidebar({
           <button
             type="button"
             onClick={onCycleTheme}
-            title="Temayı değiştir (Koyu / Açık / Sistem)"
+            title={t("nav.cycleThemeTitle")}
             className="flex w-full items-center justify-between rounded-lg border border-zinc-200/90 bg-zinc-50 px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
           >
-            <span className="flex items-center gap-2">
-              <ThemeIcon className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
-              <span>{themeMeta.label}</span>
+            <span className="flex min-w-0 items-center gap-2">
+              <ThemeIcon className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+              <span className="truncate">{themeLabel}</span>
             </span>
           </button>
         </div>
@@ -151,12 +155,12 @@ export function Sidebar({
           <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Morpho
           </span>
-          <span className="font-mono text-[10px] text-zinc-400">v0.4</span>
+          <span className="font-mono text-[10px] text-zinc-400">v0.4.1</span>
         </div>
         <button
           type="button"
           onClick={onCycleTheme}
-          title={themeMeta.label}
+          title={themeLabel}
           className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
         >
           <ThemeIcon className="h-3.5 w-3.5" />
@@ -165,22 +169,23 @@ export function Sidebar({
 
       {/* Mobile / Narrow Bottom Nav Bar */}
       <nav className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-zinc-200/90 bg-white/95 px-2 py-1.5 backdrop-blur dark:border-zinc-800/80 dark:bg-[#0d0d10]/95 md:hidden">
-        {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+        {NAV_ITEMS.map(({ id, labelKey, icon: Icon }) => {
           const active = activeTab === id;
           const badge = badgeFor(id);
+          const label = t(labelKey);
           return (
             <button
               key={id}
               type="button"
               onClick={() => onTabChange(id)}
-              className={`relative flex flex-1 flex-col items-center gap-0.5 rounded-lg py-1 text-[10px] font-medium transition ${
+              className={`relative flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-medium transition ${
                 active
                   ? "text-indigo-600 dark:text-indigo-400"
                   : "text-zinc-500 dark:text-zinc-400"
               }`}
             >
-              <Icon className="h-4 w-4" />
-              <span className="truncate">{label}</span>
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="max-w-full truncate">{label}</span>
               {badge > 0 && (
                 <span className="absolute right-2 top-0.5 rounded-full bg-indigo-500 px-1 font-mono text-[9px] font-semibold leading-tight text-white">
                   {badge}

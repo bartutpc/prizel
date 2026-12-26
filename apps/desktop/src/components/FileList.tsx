@@ -15,6 +15,7 @@ import {
   Square,
   X,
 } from "lucide-react";
+import { useI18n } from "../i18n";
 import {
   isEncodedVideoFormat,
   isLossyAudioFormat,
@@ -66,11 +67,6 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function formatDuration(ms: number): string {
-  if (ms < 1000) return `${ms} ms`;
-  return `${(ms / 1000).toFixed(1)} sn`;
 }
 
 function baseName(fullPath: string): string {
@@ -155,6 +151,8 @@ export function FileList({
   onCancelJob,
   onReveal,
 }: FileListProps) {
+  const { t, getEngineName, formatError, formatDuration, formatPercent } =
+    useI18n();
   if (rows.length === 0) return null;
 
   return (
@@ -242,7 +240,7 @@ export function FileList({
                     <span>{formatBytes(row.sizeBytes)}</span>
                     {selectedTarget?.available && (
                       <span className="text-zinc-400 dark:text-zinc-500">
-                        · {selectedTarget.engine_name}
+                        · {getEngineName(selectedTarget.engine, selectedTarget.engine_name)}
                       </span>
                     )}
                   </div>
@@ -252,13 +250,13 @@ export function FileList({
               <div className="flex items-center gap-1.5">
                 {row.status.state === "idle" && (
                   <span className="rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-                    Hazır
+                    {t("fileList.statusIdle")}
                   </span>
                 )}
 
                 {isQueued && (
                   <span className="rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 text-[11px] font-medium text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-                    Sırada
+                    {t("fileList.statusQueued")}
                   </span>
                 )}
 
@@ -267,8 +265,8 @@ export function FileList({
                     <Loader2 className="h-3 w-3 animate-spin" />
                     <span>
                       {runProgress !== null
-                        ? `${row.status.engine_name} %${runProgress}`
-                        : `${row.status.engine_name}…`}
+                        ? `${getEngineName(row.status.engine, row.status.engine_name)} ${formatPercent(runProgress)}`
+                        : `${getEngineName(row.status.engine, row.status.engine_name)}…`}
                     </span>
                   </span>
                 )}
@@ -279,7 +277,7 @@ export function FileList({
                       <CheckCircle2 className="h-3 w-3" />
                       <span>
                         {row.status.output_count > 1
-                          ? `${row.status.output_count} dosya · `
+                          ? `${t("common.fileCount", { count: row.status.output_count })} · `
                           : ""}
                         {formatDuration(row.status.duration_ms)}
                       </span>
@@ -295,21 +293,21 @@ export function FileList({
                       className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                     >
                       <FolderOpen className="h-3 w-3" />
-                      <span className="hidden sm:inline">Klasörde Göster</span>
+                      <span className="hidden sm:inline">{t("common.showInFolder")}</span>
                     </button>
                   </>
                 )}
 
                 {isCancelled && (
                   <span className="rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                    İptal edildi
+                    {t("fileList.statusCancelled")}
                   </span>
                 )}
 
                 {isFailed && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-red-500/25 bg-red-500/10 px-2.5 py-0.5 text-[11px] font-medium text-red-700 dark:text-red-300">
                     <AlertCircle className="h-3 w-3" />
-                    <span>Hata</span>
+                    <span>{t("fileList.statusFailed")}</span>
                   </span>
                 )}
 
@@ -317,7 +315,7 @@ export function FileList({
                   <button
                     type="button"
                     onClick={() => onRetryRow(row.id)}
-                    title="Bu dosyayı tekrar dene"
+                    title={t("fileList.retryTitle")}
                     className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
                   >
                     <RotateCw className="h-3.5 w-3.5" />
@@ -328,7 +326,7 @@ export function FileList({
                   <button
                     type="button"
                     onClick={() => onCancelJob(row.id)}
-                    title={isRunning ? "Bu işi iptal et" : "Sıradaki işi iptal et"}
+                    title={isRunning ? t("fileList.cancelRunningTitle") : t("fileList.cancelQueuedTitle")}
                     className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-500/30 bg-red-500/10 text-red-600 transition hover:bg-red-500/20 dark:text-red-300"
                   >
                     <Square className="h-3 w-3 fill-current" />
@@ -338,7 +336,7 @@ export function FileList({
                     type="button"
                     onClick={() => onRemove(row.id)}
                     disabled={queueRunning}
-                    title="Listeden kaldır"
+                    title={t("fileList.removeTitle")}
                     className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 disabled:opacity-40 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -361,21 +359,22 @@ export function FileList({
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-zinc-100 pt-2.5 dark:border-zinc-800/70">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-                  Hedef
+                  {t("fileList.targetLabel")}
                 </span>
                 <ArrowRight className="h-3 w-3 text-zinc-400 dark:text-zinc-500" />
                 <Select<Format>
                   value={row.targetFormat}
                   disabled={!canEditTarget}
-                  title="Hedef format"
+                  title={t("fileList.targetFormatTitle")}
                   onChange={(fmt) => onTargetChange(row.id, fmt)}
                   options={row.targets.map((opt) => ({
                     value: opt.format,
                     label: opt.label,
-                    hint:
-                      !opt.available && opt.unavailable_reason
-                        ? opt.unavailable_reason
-                        : undefined,
+                    hint: !opt.available
+                      ? t("fileList.engineRequired", {
+                          engine: getEngineName(opt.engine, opt.engine_name),
+                        })
+                      : undefined,
                     disabled: !opt.available,
                   }))}
                 />
@@ -384,7 +383,7 @@ export function FileList({
                   <Select<number>
                     value={currentDpi}
                     disabled={!canEditTarget}
-                    title="PDF çizim çözünürlüğü (DPI)"
+                    title={t("fileList.dpiTitle")}
                     onChange={(dpi) => onDpiChange(row.id, dpi)}
                     options={dpiOptions.map((d) => ({
                       value: d,
@@ -397,11 +396,11 @@ export function FileList({
                   <Select<number>
                     value={currentQuality}
                     disabled={!canEditTarget}
-                    title="JPEG sıkıştırma kalitesi"
+                    title={t("fileList.jpegQualityTitle")}
                     onChange={(q) => onQualityChange(row.id, q)}
                     options={qualityOptions.map((q) => ({
                       value: q,
-                      label: `%${q}`,
+                      label: formatPercent(q),
                     }))}
                   />
                 )}
@@ -410,7 +409,7 @@ export function FileList({
                   <Select<number>
                     value={currentBitrate}
                     disabled={!canEditTarget}
-                    title="Ses bit hızı"
+                    title={t("fileList.audioBitrateTitle")}
                     onChange={(kbps) => onAudioBitrateChange(row.id, kbps)}
                     options={bitrateOptions.map((b) => ({
                       value: b,
@@ -423,12 +422,12 @@ export function FileList({
                   <Select<VideoQuality>
                     value={currentVideoQuality}
                     disabled={!canEditTarget}
-                    title="Video kodlama kalitesi"
+                    title={t("fileList.videoQualityTitle")}
                     onChange={(q) => onVideoQualityChange(row.id, q)}
                     options={[
-                      { value: "fast", label: "Hızlı" },
-                      { value: "balanced", label: "Dengeli" },
-                      { value: "high", label: "Yüksek" },
+                      { value: "fast", label: t("fileList.videoQualityFast") },
+                      { value: "balanced", label: t("fileList.videoQualityBalanced") },
+                      { value: "high", label: t("fileList.videoQualityHigh") },
                     ]}
                   />
                 )}
@@ -436,7 +435,7 @@ export function FileList({
 
               {isCompleted && row.status.state === "completed" && (
                 <p className="max-w-full truncate text-[11px] text-zinc-500 dark:text-zinc-400">
-                  Çıktı:{" "}
+                  {t("fileList.outputLabel")}{" "}
                   <span className="font-medium text-zinc-700 dark:text-zinc-300">
                     {baseName(row.status.output_path)}
                   </span>{" "}
@@ -447,7 +446,9 @@ export function FileList({
 
             {isFailed && row.status.state === "failed" && (
               <div className="mt-2.5 rounded-lg border border-red-500/20 bg-red-500/5 px-2.5 py-1.5 text-[11px] text-red-700 dark:text-red-300/95">
-                {row.status.error}
+                {row.status.error_payload
+                  ? formatError(row.status.error_payload)
+                  : row.status.error}
               </div>
             )}
           </li>
