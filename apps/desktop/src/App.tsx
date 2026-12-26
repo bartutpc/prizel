@@ -813,8 +813,8 @@ export default function App() {
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <main className="flex-1 overflow-y-auto px-4 py-5 pb-20 sm:px-7 md:pb-6">
-          <div className="mx-auto w-full max-w-4xl">
+        <main className="flex flex-1 flex-col overflow-y-auto px-4 py-5 pb-20 sm:px-7 md:pb-6">
+          <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col">
             {activeTab === "convert" && (
               <>
                 <div className="mb-4">
@@ -983,7 +983,8 @@ export default function App() {
                     onClick={() => setOutputDir(null)}
                     disabled={queueRunning}
                     title={t("common.returnToSourceDir")}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                    aria-label={t("common.returnToSourceDir")}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                   </button>

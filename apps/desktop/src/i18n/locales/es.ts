@@ -55,12 +55,11 @@ export const es: Translations = {
 
   // Convert view
   "convert.title": "Convertir",
-  "convert.subtitle":
-    "Convierte documentos, imágenes, vídeos, audio, datos y archivos localmente.",
+  "convert.subtitle": "Conversión por lotes rápida y sin conexión en tu equipo.",
   "convert.dropCompact": "Arrastra o añade más archivos",
   "convert.dropTitle": "Suelta archivos aquí para convertir",
   "convert.dropSubtitle":
-    "Documentos, imágenes, vídeo, audio, datos y archivos: todo se procesa en tu equipo.",
+    "Arrastra uno o varios archivos: nada sale de tu dispositivo.",
   "convert.pickFiles": "Elegir archivos",
   "convert.dragOverlayTitle": "Suelta los archivos aquí",
   "convert.dragOverlaySubtitle":

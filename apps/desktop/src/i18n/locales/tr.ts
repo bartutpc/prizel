@@ -53,12 +53,11 @@ export const tr = {
 
   // Convert view
   "convert.title": "Dönüştür",
-  "convert.subtitle":
-    "Belge, görsel, video, ses, veri ve arşiv dosyalarını yerel olarak dönüştür.",
+  "convert.subtitle": "Cihazında hızlı ve tamamen çevrimdışı toplu dönüştürme.",
   "convert.dropCompact": "Daha fazla dosya sürükle veya ekle",
   "convert.dropTitle": "Dönüştürmek için dosyaları buraya bırak",
   "convert.dropSubtitle":
-    "Belge, görsel, video, ses, veri ve arşiv — tamamı cihazında yerel işlenir.",
+    "Tekli veya çoklu dosya bırak — hiçbir dosya bilgisayarından çıkmaz.",
   "convert.pickFiles": "Dosya Seç",
   "convert.dragOverlayTitle": "Dosyaları buraya bırak",
   "convert.dragOverlaySubtitle":

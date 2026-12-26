@@ -55,10 +55,10 @@ export const zhCN: Translations = {
 
   // Convert view
   "convert.title": "转换",
-  "convert.subtitle": "在本地转换文档、图片、视频、音频、数据和压缩包。",
+  "convert.subtitle": "在本地设备上快速、离线地批量转换文件。",
   "convert.dropCompact": "拖拽或添加更多文件",
   "convert.dropTitle": "将文件拖放到此处进行转换",
-  "convert.dropSubtitle": "支持文档、图片、视频、音频、数据和压缩包——全部在本地离线处理。",
+  "convert.dropSubtitle": "拖入单个或多个文件——所有文件都不会离开你的设备。",
   "convert.pickFiles": "选择文件",
   "convert.dragOverlayTitle": "将文件拖放到此处",
   "convert.dragOverlaySubtitle": "受支持的文件将直接添加到转换队列。",
