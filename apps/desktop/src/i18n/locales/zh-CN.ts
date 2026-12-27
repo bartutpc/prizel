@@ -332,6 +332,15 @@ export const zhCN: Translations = {
   "settings.configFileLabel": "配置文件：{path}",
   "settings.aboutTitle": "关于",
   "settings.aboutDesc": "应用版本与配置信息。",
+  "settings.checkUpdates": "检查更新",
+  "settings.updateChecking": "正在检查...",
+  "settings.updateManualHint": "无后台网络请求，仅在你点击时检查 GitHub Releases。",
+  "settings.updateAvailable": "发现新版本：v{version}",
+  "settings.updateUpToDate": "当前已是最新版本（v{version}）。",
+  "settings.updateOpenRelease": "下载新版本",
+  "settings.updateRateLimited": "已达到 GitHub API 速率限制，请稍后再试或打开版本页面。",
+  "settings.updateFailed": "无法检查更新，请检查网络连接。",
+  "settings.updateOpenReleasesPage": "打开版本页面",
 
   // Native dialogs
   "dialogs.pickFilesTitle": "选择要转换的文件",

@@ -2129,6 +2129,21 @@ fn test_cleanup_stale_temp_dirs_removes_prizel_job_dirs_only() {
 }
 
 #[test]
+fn test_is_newer_version_semver_comparison() {
+    use prizel_core::branding::is_newer_version;
+
+    assert!(is_newer_version("1.2.0", "v1.2.1"));
+    assert!(is_newer_version("1.2.0", "v1.3.0"));
+    assert!(is_newer_version("1.2.0", "2.0.0"));
+    assert!(!is_newer_version("1.2.0", "v1.2.0"));
+    assert!(!is_newer_version("1.2.0", "v1.1.9"));
+    assert!(is_newer_version("1.2.0-beta.1", "v1.2.0"));
+    assert!(!is_newer_version("1.2.0", "v1.2.0-beta.1"));
+    assert!(is_newer_version("1.2.0", "v1.2.1+build.4"));
+    assert!(!is_newer_version("1.2.0", "invalid"));
+}
+
+#[test]
 fn test_format_all_roundtrip() {
     use std::collections::HashSet;
     use std::str::FromStr;

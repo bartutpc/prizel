@@ -698,6 +698,18 @@ export async function openExternalUrl(url: string): Promise<void> {
   return openUrl(url);
 }
 
+export interface UpdateCheckResult {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  release_url: string;
+  published_at: string | null;
+}
+
+export async function checkForUpdates(): Promise<UpdateCheckResult> {
+  return invoke<UpdateCheckResult>("check_for_updates");
+}
+
 export async function onEngineInstallProgress(
   handler: (progress: EngineInstallProgress) => void,
 ): Promise<UnlistenFn> {

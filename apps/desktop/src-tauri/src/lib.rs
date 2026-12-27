@@ -1,5 +1,7 @@
 #[cfg(desktop)]
 mod engine_installer;
+#[cfg(desktop)]
+mod update_checker;
 
 use prizel_core::config::{AppConfig, ConfigStore};
 use prizel_core::converter::{inspect_file, ConversionOptions, InspectedFile};
@@ -707,6 +709,12 @@ fn take_initial_files(state: State<'_, AppState>) -> Vec<String> {
     std::mem::take(&mut *pending)
 }
 
+#[cfg(desktop)]
+#[tauri::command]
+async fn check_for_updates() -> Result<update_checker::UpdateCheckResult, String> {
+    update_checker::check_latest_release().await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     cleanup_stale_temp_dirs();
@@ -778,6 +786,7 @@ pub fn run() {
         install_engines,
         cancel_engine_install,
         uninstall_managed_engine,
+        check_for_updates,
     ));
 
     #[cfg(not(desktop))]

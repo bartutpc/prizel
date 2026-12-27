@@ -342,6 +342,15 @@ export const es: Translations = {
   "settings.configFileLabel": "Archivo de configuración: {path}",
   "settings.aboutTitle": "Acerca de",
   "settings.aboutDesc": "Versión de la aplicación y detalles de configuración.",
+  "settings.checkUpdates": "Buscar actualizaciones",
+  "settings.updateChecking": "Comprobando...",
+  "settings.updateManualHint": "Sin solicitudes en segundo plano: GitHub Releases solo se consulta al hacer clic.",
+  "settings.updateAvailable": "Nueva versión disponible: v{version}",
+  "settings.updateUpToDate": "Estás usando la última versión (v{version}).",
+  "settings.updateOpenRelease": "Descargar versión",
+  "settings.updateRateLimited": "Se alcanzó el límite de la API de GitHub. Inténtalo más tarde o abre la página de versiones.",
+  "settings.updateFailed": "No se pudo comprobar si hay actualizaciones. Verifica tu conexión a internet.",
+  "settings.updateOpenReleasesPage": "Abrir página de versiones",
 
   // Native dialogs
   "dialogs.pickFilesTitle": "Seleccionar archivos para convertir",

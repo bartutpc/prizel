@@ -4,6 +4,7 @@
 
 - **Local-only processing:** Prizel converts all files locally on your machine. Files are never uploaded to any external server.
 - **No telemetry:** Prizel does not collect usage analytics, crash reports, or tracking data.
+- **Manual update checks only:** Prizel never contacts the network in the background. The GitHub Releases API is queried only when you explicitly click *Check for updates* in Settings → About.
 - **Engine installation:**
   - On Windows, portable engine downloads performed by the in-app engine manager are verified against pinned SHA256 checksums (or installed via `winget` where applicable).
   - On Linux, external engines are installed via your system package manager (`pkexec` batch install prompt).

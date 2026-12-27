@@ -344,6 +344,15 @@ export const de: Translations = {
   "settings.configFileLabel": "Konfigurationsdatei: {path}",
   "settings.aboutTitle": "Über",
   "settings.aboutDesc": "App-Version und Konfigurationsdetails.",
+  "settings.checkUpdates": "Nach Updates suchen",
+  "settings.updateChecking": "Wird geprüft...",
+  "settings.updateManualHint": "Keine Hintergrundanfragen — GitHub Releases wird nur auf Klick geprüft.",
+  "settings.updateAvailable": "Neue Version verfügbar: v{version}",
+  "settings.updateUpToDate": "Du verwendest die neueste Version (v{version}).",
+  "settings.updateOpenRelease": "Version herunterladen",
+  "settings.updateRateLimited": "GitHub-API-Limit erreicht. Später erneut versuchen oder die Release-Seite öffnen.",
+  "settings.updateFailed": "Update-Prüfung fehlgeschlagen. Bitte Internetverbindung prüfen.",
+  "settings.updateOpenReleasesPage": "Release-Seite öffnen",
 
   // Native dialogs
   "dialogs.pickFilesTitle": "Dateien zum Konvertieren wählen",

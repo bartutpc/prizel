@@ -32,18 +32,20 @@ import {
   getEngineInstallCommand,
   PLATFORM_ORDER,
 } from "../lib/engineInstallGuide";
-import type {
-  AppConfig,
-  ConflictPolicy,
-  EngineId,
-  EngineInfo,
-  EngineInstallPlanItem,
-  EngineInstallProgress,
-  HostPlatform,
-  MultiPagePdfMode,
-  ThemeMode,
-  VideoQuality,
-  VideoResolution,
+import {
+  checkForUpdates,
+  type AppConfig,
+  type ConflictPolicy,
+  type EngineId,
+  type EngineInfo,
+  type EngineInstallPlanItem,
+  type EngineInstallProgress,
+  type HostPlatform,
+  type MultiPagePdfMode,
+  type ThemeMode,
+  type UpdateCheckResult,
+  type VideoQuality,
+  type VideoResolution,
 } from "../lib/tauri";
 import {
   formatSizeMb,
@@ -156,6 +158,9 @@ export function SettingsPanel({
   const [cleanupCount, setCleanupCount] = useState<number | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmUninstallId, setConfirmUninstallId] = useState<EngineId | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [showTerminalGuide, setShowTerminalGuide] = useState(false);
   const [guidePlatform, setGuidePlatform] = useState<HostPlatform>(hostPlatform);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -1217,10 +1222,90 @@ export function SettingsPanel({
               {t("settings.aboutDesc")}
             </p>
           </div>
-          <span className="rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 font-mono text-xs font-medium text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-300">
-            Prizel v{appVersion}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 font-mono text-xs font-medium text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-300">
+              Prizel v{appVersion}
+            </span>
+            <button
+              type="button"
+              disabled={checkingUpdate}
+              onClick={() => {
+                setCheckingUpdate(true);
+                setUpdateError(null);
+                setUpdateResult(null);
+                void checkForUpdates()
+                  .then((res) => setUpdateResult(res))
+                  .catch((err: unknown) => {
+                    setUpdateError(err instanceof Error ? err.message : String(err));
+                  })
+                  .finally(() => setCheckingUpdate(false));
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-800 transition hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+            >
+              {checkingUpdate ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {checkingUpdate
+                  ? t("settings.updateChecking")
+                  : t("settings.checkUpdates")}
+              </span>
+            </button>
+          </div>
         </div>
+
+        <p className="mt-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+          {t("settings.updateManualHint")}
+        </p>
+
+        {updateResult && updateResult.update_available && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs text-indigo-900 dark:text-indigo-200">
+            <span className="font-medium">
+              {t("settings.updateAvailable", {
+                version: updateResult.latest_version,
+              })}
+            </span>
+            <button
+              type="button"
+              onClick={() => onOpenUrl(updateResult.release_url)}
+              className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
+            >
+              <ExternalLink className="h-3 w-3" />
+              <span>{t("settings.updateOpenRelease")}</span>
+            </button>
+          </div>
+        )}
+
+        {updateResult && !updateResult.update_available && (
+          <div className="mt-2.5 flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
+            <Check className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {t("settings.updateUpToDate", {
+                version: updateResult.current_version,
+              })}
+            </span>
+          </div>
+        )}
+
+        {updateError && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+            <span>
+              {updateError === "rate_limited"
+                ? t("settings.updateRateLimited")
+                : t("settings.updateFailed")}
+            </span>
+            <button
+              type="button"
+              onClick={() => onOpenUrl("https://github.com/bartutpc/prizel/releases")}
+              className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-900 transition hover:bg-amber-50 dark:bg-zinc-900 dark:text-amber-200 dark:hover:bg-zinc-800"
+            >
+              <ExternalLink className="h-3 w-3" />
+              <span>{t("settings.updateOpenReleasesPage")}</span>
+            </button>
+          </div>
+        )}
 
         {configPath && (
           <p className="mt-3 truncate border-t border-zinc-100 pt-2.5 font-mono text-[10px] text-zinc-400 dark:border-zinc-800/70 dark:text-zinc-500">

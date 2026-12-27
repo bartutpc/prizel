@@ -342,6 +342,15 @@ export const tr = {
   "settings.configFileLabel": "Ayar dosyası: {path}",
   "settings.aboutTitle": "Hakkında",
   "settings.aboutDesc": "Uygulama sürümü ve yapılandırma bilgileri.",
+  "settings.checkUpdates": "Güncellemeleri kontrol et",
+  "settings.updateChecking": "Kontrol ediliyor...",
+  "settings.updateManualHint": "Arka planda ağ isteği yapılmaz; yalnızca tıkladığında GitHub Releases kontrol edilir.",
+  "settings.updateAvailable": "Yeni sürüm mevcut: v{version}",
+  "settings.updateUpToDate": "En güncel sürümü kullanıyorsun (v{version}).",
+  "settings.updateOpenRelease": "Sürümü indir",
+  "settings.updateRateLimited": "GitHub API hız sınırına ulaşıldı. Daha sonra tekrar dene veya sürümler sayfasını aç.",
+  "settings.updateFailed": "Güncelleme kontrol edilemedi. İnternet bağlantını kontrol et.",
+  "settings.updateOpenReleasesPage": "Sürümler sayfasını aç",
 
   // Native dialogs
   "dialogs.pickFilesTitle": "Dönüştürülecek dosyaları seç",

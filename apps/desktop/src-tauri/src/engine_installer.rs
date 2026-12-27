@@ -361,7 +361,7 @@ pub fn build_linux_pkexec_args(platform: HostPlatform, pkgs: &[&str]) -> Option<
     }
 }
 
-fn ensure_rustls_provider() {
+pub(crate) fn ensure_rustls_provider() {
     RUSTLS_INIT.call_once(|| {
         // Intentional: use `ring` instead of `aws-lc-rs` to avoid pulling `aws-lc-sys` into Windows CI builds.
         #[allow(deprecated)]
