@@ -41,6 +41,30 @@ pub enum VideoQuality {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum VideoResolution {
+    #[default]
+    Original,
+    #[serde(rename = "1080p")]
+    P1080,
+    #[serde(rename = "720p")]
+    P720,
+    #[serde(rename = "480p")]
+    P480,
+}
+
+impl VideoResolution {
+    pub fn max_height(self) -> Option<u32> {
+        match self {
+            VideoResolution::Original => None,
+            VideoResolution::P1080 => Some(1080),
+            VideoResolution::P720 => Some(720),
+            VideoResolution::P480 => Some(480),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Language {
     #[default]
     Auto,
@@ -66,6 +90,12 @@ pub struct AppConfig {
     pub max_concurrency: usize,
     pub audio_bitrate_kbps: u16,
     pub video_quality: VideoQuality,
+    pub video_resolution: VideoResolution,
+    pub mute_audio: bool,
+    pub preserve_folder_structure: bool,
+    pub image_max_width: Option<u32>,
+    pub image_max_height: Option<u32>,
+    pub strip_metadata: bool,
 }
 
 impl Default for AppConfig {
@@ -82,6 +112,12 @@ impl Default for AppConfig {
             max_concurrency: 4,
             audio_bitrate_kbps: 192,
             video_quality: VideoQuality::Balanced,
+            video_resolution: VideoResolution::Original,
+            mute_audio: false,
+            preserve_folder_structure: true,
+            image_max_width: None,
+            image_max_height: None,
+            strip_metadata: false,
         }
     }
 }
@@ -93,6 +129,14 @@ impl AppConfig {
         self.timeout_secs = self.timeout_secs.clamp(15, 3600);
         self.max_concurrency = self.max_concurrency.clamp(1, 8);
         self.audio_bitrate_kbps = self.audio_bitrate_kbps.clamp(64, 320);
+        self.image_max_width = self
+            .image_max_width
+            .filter(|&v| v > 0)
+            .map(|v| v.clamp(16, 16384));
+        self.image_max_height = self
+            .image_max_height
+            .filter(|&v| v > 0)
+            .map(|v| v.clamp(16, 16384));
         self.default_output_dir = self
             .default_output_dir
             .filter(|p| !p.as_os_str().is_empty());

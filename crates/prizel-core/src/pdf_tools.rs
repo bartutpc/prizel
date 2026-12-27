@@ -3,11 +3,141 @@ use crate::engines::EngineId;
 use crate::error::{ErrorPayload, PrizelError};
 use crate::paths::resolve_output_dir_path;
 use lopdf::{dictionary, Document, Object, ObjectId};
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const INHERITED_PAGE_KEYS: &[&[u8]] = &[b"Resources", b"MediaBox", b"CropBox", b"Rotate"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PdfRotation {
+    Cw90 = 90,
+    Cw180 = 180,
+    Cw270 = 270,
+}
+
+impl PdfRotation {
+    pub fn from_degrees(degrees: i32) -> Result<Self, PrizelError> {
+        match degrees {
+            90 => Ok(Self::Cw90),
+            180 => Ok(Self::Cw180),
+            270 => Ok(Self::Cw270),
+            _ => Err(PrizelError::structured(
+                ErrorPayload::PdfInvalidRotation { degrees },
+                format!("Geçersiz döndürme açısı: {degrees}° (90, 180 veya 270 olmalı)"),
+            )),
+        }
+    }
+
+    pub fn degrees(self) -> i64 {
+        self as i64
+    }
+}
+
+fn read_effective_page_rotation(doc: &Document, page_id: ObjectId) -> i64 {
+    let mut current_id = Some(page_id);
+    let mut depth = 0usize;
+    while let Some(obj_id) = current_id {
+        if depth > 32 {
+            break;
+        }
+        depth += 1;
+        let Ok(dict) = doc.get_object(obj_id).and_then(Object::as_dict) else {
+            break;
+        };
+        if let Ok(rot_obj) = dict.get(b"Rotate") {
+            let resolved = doc.dereference(rot_obj).ok().map(|(_, o)| o);
+            if let Some(Object::Integer(val)) = resolved {
+                return val.rem_euclid(360);
+            }
+        }
+        current_id = dict
+            .get(b"Parent")
+            .ok()
+            .and_then(|o| o.as_reference().ok());
+    }
+    0
+}
+
+pub fn pdf_page_rotations(path: &Path) -> Result<Vec<i64>, PrizelError> {
+    let doc = load_pdf(path)?;
+    let pages = doc.get_pages();
+    Ok(pages
+        .into_values()
+        .map(|pid| read_effective_page_rotation(&doc, pid))
+        .collect())
+}
+
+pub fn rotate_pdf_pages_sync(
+    input: &Path,
+    rotation: PdfRotation,
+    pages_1based: Option<&[u32]>,
+    output_path: &Path,
+) -> Result<usize, PrizelError> {
+    let engine = EngineId::NativeRust.display_name().to_string();
+    let mut doc = load_pdf(input)?;
+    let pages_map = doc.get_pages();
+    let total = pages_map.len();
+    if total == 0 {
+        return Err(PrizelError::structured(
+            ErrorPayload::PdfNoPages,
+            "PDF dosyasında sayfa yok",
+        ));
+    }
+
+    let target_pages: BTreeSet<u32> = match pages_1based {
+        None => (1..=(total as u32)).collect(),
+        Some(list) => {
+            if list.is_empty() {
+                return Err(PrizelError::structured(
+                    ErrorPayload::PdfExtractEmpty,
+                    "Döndürülecek sayfa listesi boş",
+                ));
+            }
+            let mut set = BTreeSet::new();
+            for &p in list {
+                if p == 0 || (p as usize) > total {
+                    return Err(PrizelError::structured(
+                        ErrorPayload::PdfPageOutOfRange {
+                            page: p as usize,
+                            total,
+                        },
+                        format!("Sayfa numarası sınır dışında: {p} (toplam {total} sayfa)"),
+                    ));
+                }
+                set.insert(p);
+            }
+            set
+        }
+    };
+
+    for &page_num in &target_pages {
+        if let Some(&page_id) = pages_map.get(&page_num) {
+            materialize_inherited_page_attrs(&mut doc, page_id);
+            let existing = read_effective_page_rotation(&doc, page_id);
+            let next_rot = (existing + rotation.degrees()).rem_euclid(360);
+            if let Ok(Object::Dictionary(ref mut dict)) = doc.get_object_mut(page_id) {
+                dict.set(b"Rotate".to_vec(), Object::Integer(next_rot));
+            }
+        }
+    }
+
+    if let Some(parent) = output_path.parent() {
+        fs::create_dir_all(parent).map_err(|source| PrizelError::Io {
+            path: parent.display().to_string(),
+            source,
+        })?;
+    }
+
+    doc.save(output_path)
+        .map_err(|err| PrizelError::ConversionFailed {
+            engine,
+            detail: format!("PDF kaydedilemedi: {err}"),
+        })?;
+
+    Ok(target_pages.len())
+}
 
 pub fn pdf_page_count(path: &Path) -> Result<usize, PrizelError> {
     let doc = load_pdf(path)?;
@@ -159,7 +289,7 @@ pub fn split_pdf_all_pages_sync(
         ));
     }
 
-    let subfolder = resolve_output_dir_path(out_dir, &format!("{stem}_sayfalar"), policy)?;
+    let subfolder = resolve_output_dir_path(out_dir, &format!("{stem}_pages"), policy)?;
     fs::create_dir_all(&subfolder).map_err(|source| PrizelError::Io {
         path: subfolder.display().to_string(),
         source,
@@ -168,7 +298,7 @@ pub fn split_pdf_all_pages_sync(
     let width = total.to_string().len().max(2);
     let mut created = Vec::with_capacity(total);
     for page_num in 1..=(total as u32) {
-        let out_file = subfolder.join(format!("sayfa_{page_num:0width$}.pdf"));
+        let out_file = subfolder.join(format!("page_{page_num:0width$}.pdf"));
         build_combined_pdf(vec![(source_doc.clone(), vec![page_num])], &out_file)?;
         created.push(out_file);
     }

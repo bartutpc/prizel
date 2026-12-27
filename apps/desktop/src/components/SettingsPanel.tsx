@@ -1,28 +1,40 @@
 import {
   Check,
+  Copy,
   Folder,
   Globe,
   Monitor,
   Moon,
   RefreshCw,
   RotateCcw,
+  ShieldOff,
   Sun,
+  Terminal,
   Trash2,
+  VolumeX,
+  X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LANGUAGE_NATIVE_NAMES,
   useI18n,
   type AppLanguage,
   type TranslationKey,
 } from "../i18n";
+import {
+  getCombinedInstallCommand,
+  getEngineInstallCommand,
+  PLATFORM_ORDER,
+} from "../lib/engineInstallGuide";
 import type {
   AppConfig,
   ConflictPolicy,
   EngineInfo,
+  HostPlatform,
   MultiPagePdfMode,
   ThemeMode,
   VideoQuality,
+  VideoResolution,
 } from "../lib/tauri";
 import { Select } from "./Select";
 
@@ -30,6 +42,7 @@ interface SettingsPanelProps {
   config: AppConfig;
   configPath: string;
   engines: EngineInfo[];
+  hostPlatform: HostPlatform;
   refreshingEngines: boolean;
   savedNotice: boolean;
   onUpdate: (patch: Partial<AppConfig>) => void;
@@ -38,6 +51,16 @@ interface SettingsPanelProps {
   onCleanupTemp: () => Promise<number>;
   onResetDefaults: () => void;
 }
+
+const PLATFORM_LABEL_KEYS: Record<HostPlatform, TranslationKey> = {
+  linux_arch: "settings.platformArch",
+  linux_debian: "settings.platformDebian",
+  linux_fedora: "settings.platformFedora",
+  linux_suse: "settings.platformSuse",
+  windows: "settings.platformWindows",
+  macos: "settings.platformMacos",
+  linux_other: "settings.platformLinuxOther",
+};
 
 const THEME_OPTIONS: Array<{
   value: ThemeMode;
@@ -92,6 +115,7 @@ export function SettingsPanel({
   config,
   configPath,
   engines,
+  hostPlatform,
   refreshingEngines,
   savedNotice,
   onUpdate,
@@ -102,6 +126,95 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const { t, systemLocale, getEngineName, formatPercent } = useI18n();
   const [cleanupCount, setCleanupCount] = useState<number | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [guidePlatform, setGuidePlatform] = useState<HostPlatform>(hostPlatform);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const [widthDraft, setWidthDraft] = useState(
+    config.image_max_width !== null ? String(config.image_max_width) : "",
+  );
+  const [heightDraft, setHeightDraft] = useState(
+    config.image_max_height !== null ? String(config.image_max_height) : "",
+  );
+
+  useEffect(() => {
+    setGuidePlatform(hostPlatform);
+  }, [hostPlatform]);
+
+  useEffect(() => {
+    if (!confirmReset) return;
+    const timer = window.setTimeout(() => setConfirmReset(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmReset]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const missingEngines = useMemo(
+    () => engines.filter((e) => !e.available && e.id !== "native_rust"),
+    [engines],
+  );
+  const combinedInstallCmd = useMemo(
+    () =>
+      getCombinedInstallCommand(
+        missingEngines.map((e) => e.id),
+        guidePlatform,
+      ),
+    [guidePlatform, missingEngines],
+  );
+
+  const handleCopyCommand = (key: string, cmd: string) => {
+    const markCopied = () => {
+      setCopiedKey(key);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopiedKey(null), 2000);
+    };
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard
+        .writeText(cmd)
+        .then(markCopied)
+        .catch(() => {
+          // Clipboard API unavailable in restricted webview contexts
+        });
+    }
+  };
+
+  useEffect(() => {
+    setWidthDraft(
+      config.image_max_width !== null ? String(config.image_max_width) : "",
+    );
+  }, [config.image_max_width]);
+
+  useEffect(() => {
+    setHeightDraft(
+      config.image_max_height !== null ? String(config.image_max_height) : "",
+    );
+  }, [config.image_max_height]);
+
+  const parseDimDraft = (raw: string): number | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return Math.min(16384, Math.max(16, Math.round(n)));
+  };
+
+  const commitImageMaxDims = (nextWRaw = widthDraft, nextHRaw = heightDraft) => {
+    const nextW = parseDimDraft(nextWRaw);
+    const nextH = parseDimDraft(nextHRaw);
+    setWidthDraft(nextW !== null ? String(nextW) : "");
+    setHeightDraft(nextH !== null ? String(nextH) : "");
+    if (nextW !== config.image_max_width || nextH !== config.image_max_height) {
+      onUpdate({ image_max_width: nextW, image_max_height: nextH });
+    }
+  };
 
   const handleCleanup = async () => {
     const count = await onCleanupTemp();
@@ -292,6 +405,47 @@ export function SettingsPanel({
             })}
           </div>
         </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={config.preserve_folder_structure}
+          onClick={() =>
+            onUpdate({
+              preserve_folder_structure: !config.preserve_folder_structure,
+            })
+          }
+          className={`flex w-full items-center justify-between gap-3 rounded-lg border p-3 text-left transition ${
+            config.preserve_folder_structure
+              ? "border-indigo-500/50 bg-indigo-500/5 dark:border-indigo-400/50"
+              : "border-zinc-200 bg-zinc-50 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950/60 dark:hover:border-zinc-700"
+          }`}
+        >
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
+              {t("settings.preserveStructureTitle")}
+            </p>
+            <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+              {t("settings.preserveStructureDesc")}
+            </p>
+          </div>
+          <span
+            aria-hidden="true"
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${
+              config.preserve_folder_structure
+                ? "bg-indigo-600"
+                : "bg-zinc-300 dark:bg-zinc-700"
+            }`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+                config.preserve_folder_structure
+                  ? "translate-x-[18px]"
+                  : "translate-x-1"
+              }`}
+            />
+          </span>
+        </button>
       </section>
 
       {/* Conversion Defaults */}
@@ -327,6 +481,107 @@ export function SettingsPanel({
             {t("settings.jpegQualityHint")}
           </p>
         </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              {t("settings.imageMaxSizeLabel")}
+            </label>
+            {(config.image_max_width !== null || config.image_max_height !== null) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setWidthDraft("");
+                  setHeightDraft("");
+                  onUpdate({ image_max_width: null, image_max_height: null });
+                }}
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              >
+                <X className="h-3 w-3" />
+                <span>{t("common.clear")}</span>
+              </button>
+            )}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <input
+              type="number"
+              inputMode="numeric"
+              min={16}
+              max={16384}
+              value={widthDraft}
+              onChange={(e) => setWidthDraft(e.target.value)}
+              onBlur={() => commitImageMaxDims()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitImageMaxDims();
+                }
+              }}
+              placeholder={t("settings.imageMaxWidthPlaceholder")}
+              aria-label={t("settings.imageMaxWidthPlaceholder")}
+              className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 font-mono text-xs text-zinc-900 outline-none placeholder:font-sans placeholder:text-zinc-400 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+            />
+            <input
+              type="number"
+              inputMode="numeric"
+              min={16}
+              max={16384}
+              value={heightDraft}
+              onChange={(e) => setHeightDraft(e.target.value)}
+              onBlur={() => commitImageMaxDims()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitImageMaxDims();
+                }
+              }}
+              placeholder={t("settings.imageMaxHeightPlaceholder")}
+              aria-label={t("settings.imageMaxHeightPlaceholder")}
+              className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 font-mono text-xs text-zinc-900 outline-none placeholder:font-sans placeholder:text-zinc-400 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+            />
+          </div>
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+            {t("settings.imageMaxSizeHint")}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={config.strip_metadata}
+          onClick={() => onUpdate({ strip_metadata: !config.strip_metadata })}
+          className={`flex w-full items-center justify-between gap-3 rounded-lg border p-3 text-left transition ${
+            config.strip_metadata
+              ? "border-indigo-500/50 bg-indigo-500/5 dark:border-indigo-400/50"
+              : "border-zinc-200 bg-zinc-50 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950/60 dark:hover:border-zinc-700"
+          }`}
+        >
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+            <ShieldOff className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                {t("settings.stripMetadataLabel")}
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                {t("settings.stripMetadataDesc")}
+              </p>
+            </div>
+          </div>
+          <span
+            aria-hidden="true"
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${
+              config.strip_metadata
+                ? "bg-indigo-600"
+                : "bg-zinc-300 dark:bg-zinc-700"
+            }`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+                config.strip_metadata ? "translate-x-[18px]" : "translate-x-1"
+              }`}
+            />
+          </span>
+        </button>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -400,6 +655,63 @@ export function SettingsPanel({
           </div>
         </div>
 
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              {t("settings.videoResolutionLabel")}
+            </label>
+            <Select<VideoResolution>
+              fullWidth
+              value={config.video_resolution}
+              onChange={(video_resolution) => onUpdate({ video_resolution })}
+              options={[
+                { value: "original", label: t("settings.videoResOriginal") },
+                { value: "1080p", label: t("settings.videoRes1080p") },
+                { value: "720p", label: t("settings.videoRes720p") },
+                { value: "480p", label: t("settings.videoRes480p") },
+              ]}
+            />
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={config.mute_audio}
+            onClick={() => onUpdate({ mute_audio: !config.mute_audio })}
+            className={`flex w-full items-center justify-between gap-3 rounded-lg border p-3 text-left transition ${
+              config.mute_audio
+                ? "border-indigo-500/50 bg-indigo-500/5 dark:border-indigo-400/50"
+                : "border-zinc-200 bg-zinc-50 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950/60 dark:hover:border-zinc-700"
+            }`}
+          >
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              <VolumeX className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                  {t("settings.muteAudioLabel")}
+                </p>
+                <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {t("settings.muteAudioDesc")}
+                </p>
+              </div>
+            </div>
+            <span
+              aria-hidden="true"
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${
+                config.mute_audio
+                  ? "bg-indigo-600"
+                  : "bg-zinc-300 dark:bg-zinc-700"
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+                  config.mute_audio ? "translate-x-[18px]" : "translate-x-1"
+                }`}
+              />
+            </span>
+          </button>
+        </div>
+
         <div>
           <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
             {t("settings.concurrencyLabel")}
@@ -445,39 +757,130 @@ export function SettingsPanel({
         </div>
 
         <ul className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
-          {engines.map((engine) => (
-            <li
-              key={engine.id}
-              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      engine.available ? "bg-emerald-500" : "bg-zinc-400 dark:bg-zinc-600"
-                    }`}
-                  />
-                  <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                    {getEngineName(engine.id, engine.name)}
-                  </span>
-                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {engine.available
-                      ? t("settings.engineActive")
-                      : t("settings.engineMissing")}
+          {engines.map((engine) => {
+            const installCmd = !engine.available
+              ? getEngineInstallCommand(engine.id, guidePlatform)
+              : null;
+            const rowCopyKey = `engine-${engine.id}`;
+            return (
+              <li key={engine.id} className="px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          engine.available
+                            ? "bg-emerald-500"
+                            : "bg-zinc-400 dark:bg-zinc-600"
+                        }`}
+                      />
+                      <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                        {getEngineName(engine.id, engine.name)}
+                      </span>
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        {engine.available
+                          ? t("settings.engineActive")
+                          : t("settings.engineMissing")}
+                      </span>
+                    </div>
+                    {engine.path && (
+                      <p className="mt-0.5 truncate pl-4 font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
+                        {engine.path}
+                      </p>
+                    )}
+                  </div>
+                  <span className="max-w-[260px] truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {engine.version ?? "-"}
                   </span>
                 </div>
-                {engine.path && (
-                  <p className="mt-0.5 truncate pl-4 font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
-                    {engine.path}
-                  </p>
+                {installCmd && (
+                  <div className="mt-1.5 flex items-center gap-2 pl-4">
+                    <code className="min-w-0 flex-1 truncate rounded border border-zinc-200 bg-zinc-50 px-2 py-1 font-mono text-[10px] text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950/70 dark:text-zinc-300">
+                      {installCmd}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyCommand(rowCopyKey, installCmd)}
+                      title={
+                        copiedKey === rowCopyKey
+                          ? t("settings.copied")
+                          : t("settings.copyCommand")
+                      }
+                      aria-label={t("settings.copyCommand")}
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-zinc-200 bg-white text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                    >
+                      {copiedKey === rowCopyKey ? (
+                        <Check className="h-3 w-3 text-emerald-500" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                    </button>
+                  </div>
                 )}
-              </div>
-              <span className="max-w-[260px] truncate text-[11px] text-zinc-500 dark:text-zinc-400">
-                {engine.version ?? "-"}
-              </span>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
+
+        {missingEngines.length > 0 && combinedInstallCmd && (
+          <div className="space-y-2.5 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Terminal className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <div>
+                  <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                    {t("settings.installGuideTitle")}
+                  </p>
+                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                    {t("settings.installGuideDesc", {
+                      count: missingEngines.length,
+                    })}
+                  </p>
+                </div>
+              </div>
+              <Select<HostPlatform>
+                value={guidePlatform}
+                onChange={setGuidePlatform}
+                options={PLATFORM_ORDER.map((p) => ({
+                  value: p,
+                  label: t(PLATFORM_LABEL_KEYS[p]),
+                }))}
+              />
+            </div>
+
+            <div>
+              <p className="mb-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                {t("settings.installGuideAllCmd")}
+              </p>
+              <div className="flex items-center gap-2">
+                <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-zinc-800 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200">
+                  {combinedInstallCmd}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => handleCopyCommand("combined", combinedInstallCmd)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  {copiedKey === "combined" ? (
+                    <>
+                      <Check className="h-3 w-3 text-emerald-500" />
+                      <span>{t("settings.copied")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" />
+                      <span>{t("settings.copyCommand")}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              {t("settings.installGuideRescanHint")}
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -498,14 +901,37 @@ export function SettingsPanel({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={onResetDefaults}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>{t("settings.resetDefaults")}</span>
-          </button>
+          {confirmReset ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmReset(false);
+                  onResetDefaults();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-500"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>{t("settings.resetConfirm")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                {t("common.cancel")}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>{t("settings.resetDefaults")}</span>
+            </button>
+          )}
         </div>
 
         {configPath && (

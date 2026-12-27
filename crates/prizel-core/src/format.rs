@@ -288,6 +288,10 @@ impl Format {
         )
     }
 
+    pub fn supports_same_format_processing(self) -> bool {
+        matches!(self, Format::Jpg | Format::Png | Format::Mp4)
+    }
+
     pub fn extension(self) -> &'static str {
         match self {
             Format::Pdf => "pdf",

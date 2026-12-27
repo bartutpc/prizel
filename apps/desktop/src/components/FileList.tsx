@@ -9,13 +9,16 @@ import {
   FileSpreadsheet,
   FileText,
   Film,
+  Folder,
   FolderOpen,
   Image as ImageIcon,
   Loader2,
   Music,
   Presentation,
   RotateCw,
+  ShieldOff,
   Square,
+  VolumeX,
   X,
 } from "lucide-react";
 import { useI18n, type TranslationKey } from "../i18n";
@@ -28,6 +31,7 @@ import {
   type JobStatus,
   type TargetOption,
   type VideoQuality,
+  type VideoResolution,
 } from "../lib/tauri";
 import { Select } from "./Select";
 
@@ -47,6 +51,7 @@ export interface QueueRow {
   id: string;
   path: string;
   fileName: string;
+  relativeDir: string | null;
   sizeBytes: number;
   category: FormatCategory;
   sourceFormat: Format;
@@ -57,6 +62,11 @@ export interface QueueRow {
   dpiOverride: number | null;
   audioBitrateOverride: number | null;
   videoQualityOverride: VideoQuality | null;
+  videoResolutionOverride: VideoResolution | null;
+  muteAudioOverride: boolean | null;
+  imageMaxWidthOverride: number | null | undefined;
+  imageMaxHeightOverride: number | null | undefined;
+  stripMetadataOverride: boolean | null;
   status: JobStatus | { state: "idle" };
 }
 
@@ -68,11 +78,24 @@ interface FileListProps {
   defaultDpi: number;
   defaultAudioBitrate: number;
   defaultVideoQuality: VideoQuality;
+  defaultVideoResolution: VideoResolution;
+  defaultMuteAudio: boolean;
+  defaultImageMaxWidth: number | null;
+  defaultImageMaxHeight: number | null;
+  defaultStripMetadata: boolean;
   onTargetChange: (id: string, format: Format) => void;
   onQualityChange: (id: string, quality: number) => void;
   onDpiChange: (id: string, dpi: number) => void;
   onAudioBitrateChange: (id: string, kbps: number) => void;
   onVideoQualityChange: (id: string, quality: VideoQuality) => void;
+  onVideoResolutionChange: (id: string, resolution: VideoResolution) => void;
+  onMuteAudioChange: (id: string, value: boolean) => void;
+  onImageMaxDimChange: (
+    id: string,
+    maxWidth: number | null | undefined,
+    maxHeight: number | null | undefined,
+  ) => void;
+  onStripMetadataChange: (id: string, value: boolean) => void;
   onRetryRow: (id: string) => void;
   onRemove: (id: string) => void;
   onCancelJob: (id: string) => void;
@@ -168,6 +191,24 @@ function iconMetaFor(
 const QUALITY_PRESETS = [70, 85, 95];
 const DPI_PRESETS = [100, 150, 200, 300];
 const BITRATE_PRESETS = [128, 192, 256, 320];
+const IMAGE_RESIZE_PRESETS = [1920, 1280, 800];
+const IMAGE_RESIZE_TARGETS = new Set<Format>([
+  "png",
+  "jpg",
+  "webp",
+  "bmp",
+  "tiff",
+  "ico",
+  "avif",
+  "pdf",
+]);
+
+function formatDimLimit(w: number | null, h: number | null): string {
+  if (w !== null && h !== null) return `≤ ${w}×${h}`;
+  if (w !== null) return `≤ ${w}px`;
+  if (h !== null) return `≤ ${h}px`;
+  return "";
+}
 
 export function FileList({
   rows,
@@ -177,11 +218,20 @@ export function FileList({
   defaultDpi,
   defaultAudioBitrate,
   defaultVideoQuality,
+  defaultVideoResolution,
+  defaultMuteAudio,
+  defaultImageMaxWidth,
+  defaultImageMaxHeight,
+  defaultStripMetadata,
   onTargetChange,
   onQualityChange,
   onDpiChange,
   onAudioBitrateChange,
   onVideoQualityChange,
+  onVideoResolutionChange,
+  onMuteAudioChange,
+  onImageMaxDimChange,
+  onStripMetadataChange,
   onRetryRow,
   onRemove,
   onCancelJob,
@@ -215,6 +265,48 @@ export function FileList({
               row.targetFormat === "webp"));
         const showBitrate = isLossyAudioFormat(row.targetFormat);
         const showVideoQuality = isEncodedVideoFormat(row.targetFormat);
+        const showResize =
+          row.category === "image" &&
+          row.targetFormat !== null &&
+          IMAGE_RESIZE_TARGETS.has(row.targetFormat) &&
+          !(row.sourceFormat === "svg" && row.targetFormat === "pdf");
+        const showStripMetadata =
+          (row.category === "image" ||
+            row.category === "video" ||
+            row.category === "audio") &&
+          row.targetFormat !== null &&
+          row.targetFormat !== "srt" &&
+          row.targetFormat !== "vtt" &&
+          row.targetFormat !== "ass" &&
+          !(row.sourceFormat === "svg" && row.targetFormat === "pdf");
+
+        const effectiveMaxW =
+          row.imageMaxWidthOverride !== undefined
+            ? row.imageMaxWidthOverride
+            : defaultImageMaxWidth;
+        const effectiveMaxH =
+          row.imageMaxHeightOverride !== undefined
+            ? row.imageMaxHeightOverride
+            : defaultImageMaxHeight;
+        const defaultIsCustomPreset =
+          (defaultImageMaxWidth !== null || defaultImageMaxHeight !== null) &&
+          !(
+            defaultImageMaxWidth === defaultImageMaxHeight &&
+            defaultImageMaxWidth !== null &&
+            IMAGE_RESIZE_PRESETS.includes(defaultImageMaxWidth)
+          );
+        const currentResizeKey =
+          effectiveMaxW === null && effectiveMaxH === null
+            ? "none"
+            : effectiveMaxW !== null &&
+                effectiveMaxW === effectiveMaxH &&
+                IMAGE_RESIZE_PRESETS.includes(effectiveMaxW)
+              ? String(effectiveMaxW)
+              : "default";
+        const effectiveStripMetadata =
+          row.stripMetadataOverride !== null
+            ? row.stripMetadataOverride
+            : defaultStripMetadata;
 
         const currentQuality = row.jpegQualityOverride ?? defaultQuality;
         const qualityOptions = QUALITY_PRESETS.includes(currentQuality)
@@ -232,6 +324,10 @@ export function FileList({
           : [...BITRATE_PRESETS, currentBitrate].sort((a, b) => a - b);
 
         const currentVideoQuality = row.videoQualityOverride ?? defaultVideoQuality;
+        const currentVideoResolution =
+          row.videoResolutionOverride ?? defaultVideoResolution;
+        const currentMuteAudio =
+          row.muteAudioOverride !== null ? row.muteAudioOverride : defaultMuteAudio;
         const runProgress =
           row.status.state === "running" ? row.status.progress : null;
 
@@ -305,6 +401,15 @@ export function FileList({
                       {row.sourceLabel}
                     </span>
                     <span>{formatBytes(row.sizeBytes)}</span>
+                    {row.relativeDir && (
+                      <span
+                        title={row.relativeDir}
+                        className="inline-flex max-w-[180px] items-center gap-1 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:bg-zinc-800/90 dark:text-zinc-300"
+                      >
+                        <Folder className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                        <span className="truncate">{row.relativeDir}</span>
+                      </span>
+                    )}
                     {selectedTarget?.available && (
                       <span className="text-zinc-400 dark:text-zinc-500">
                         · {getEngineName(selectedTarget.engine, selectedTarget.engine_name)}
@@ -448,7 +553,9 @@ export function FileList({
                       ? t("fileList.engineRequired", {
                           engine: getEngineName(opt.engine, opt.engine_name),
                         })
-                      : undefined,
+                      : opt.format === row.sourceFormat
+                        ? t("fileList.sameFormatHint")
+                        : undefined,
                     disabled: !opt.available,
                   }))}
                 />
@@ -493,17 +600,102 @@ export function FileList({
                 )}
 
                 {showVideoQuality && (
-                  <Select<VideoQuality>
-                    value={currentVideoQuality}
+                  <>
+                    <Select<VideoQuality>
+                      value={currentVideoQuality}
+                      disabled={!canEditTarget}
+                      title={t("fileList.videoQualityTitle")}
+                      onChange={(q) => onVideoQualityChange(row.id, q)}
+                      options={[
+                        { value: "fast", label: t("fileList.videoQualityFast") },
+                        { value: "balanced", label: t("fileList.videoQualityBalanced") },
+                        { value: "high", label: t("fileList.videoQualityHigh") },
+                      ]}
+                    />
+                    <Select<VideoResolution>
+                      value={currentVideoResolution}
+                      disabled={!canEditTarget}
+                      title={t("fileList.videoResolutionTitle")}
+                      onChange={(res) => onVideoResolutionChange(row.id, res)}
+                      options={[
+                        { value: "original", label: t("fileList.videoResOriginal") },
+                        { value: "1080p", label: "1080p" },
+                        { value: "720p", label: "720p" },
+                        { value: "480p", label: "480p" },
+                      ]}
+                    />
+                    <button
+                      type="button"
+                      disabled={!canEditTarget}
+                      aria-pressed={currentMuteAudio}
+                      title={t("fileList.muteAudioTitle")}
+                      onClick={() => onMuteAudioChange(row.id, !currentMuteAudio)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                        currentMuteAudio
+                          ? "border-indigo-500/60 bg-indigo-500/12 text-indigo-700 dark:border-indigo-400/60 dark:text-indigo-200"
+                          : "border-zinc-300 bg-zinc-50 text-zinc-600 hover:border-zinc-400 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-zinc-200"
+                      }`}
+                    >
+                      <VolumeX className="h-3 w-3 shrink-0" />
+                      <span>{t("fileList.muteAudio")}</span>
+                    </button>
+                  </>
+                )}
+
+                {showResize && (
+                  <Select<string>
+                    value={currentResizeKey}
                     disabled={!canEditTarget}
-                    title={t("fileList.videoQualityTitle")}
-                    onChange={(q) => onVideoQualityChange(row.id, q)}
+                    title={t("fileList.resizeTitle")}
+                    onChange={(val) => {
+                      if (val === "none") {
+                        onImageMaxDimChange(row.id, null, null);
+                      } else if (val === "default") {
+                        onImageMaxDimChange(row.id, undefined, undefined);
+                      } else {
+                        const px = Number(val);
+                        onImageMaxDimChange(row.id, px, px);
+                      }
+                    }}
                     options={[
-                      { value: "fast", label: t("fileList.videoQualityFast") },
-                      { value: "balanced", label: t("fileList.videoQualityBalanced") },
-                      { value: "high", label: t("fileList.videoQualityHigh") },
+                      { value: "none", label: t("fileList.resizeOriginal") },
+                      ...(defaultIsCustomPreset
+                        ? [
+                            {
+                              value: "default",
+                              label: formatDimLimit(
+                                defaultImageMaxWidth,
+                                defaultImageMaxHeight,
+                              ),
+                            },
+                          ]
+                        : []),
+                      ...IMAGE_RESIZE_PRESETS.map((px) => ({
+                        value: String(px),
+                        label: `≤ ${px}px`,
+                      })),
                     ]}
                   />
+                )}
+
+                {showStripMetadata && (
+                  <button
+                    type="button"
+                    disabled={!canEditTarget}
+                    aria-pressed={effectiveStripMetadata}
+                    title={t("fileList.stripMetadataTitle")}
+                    onClick={() =>
+                      onStripMetadataChange(row.id, !effectiveStripMetadata)
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                      effectiveStripMetadata
+                        ? "border-indigo-500/60 bg-indigo-500/12 text-indigo-700 dark:border-indigo-400/60 dark:text-indigo-200"
+                        : "border-zinc-300 bg-zinc-50 text-zinc-600 hover:border-zinc-400 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-zinc-200"
+                    }`}
+                  >
+                    <ShieldOff className="h-3 w-3 shrink-0" />
+                    <span>{t("fileList.stripMetadata")}</span>
+                  </button>
                 )}
               </div>
 

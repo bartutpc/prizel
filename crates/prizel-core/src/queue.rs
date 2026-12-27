@@ -4,6 +4,7 @@ use crate::converter::{
 use crate::engines::{EngineId, EngineRegistry};
 use crate::error::{ErrorPayload, PrizelError};
 use crate::format::{detect_from_path, Format};
+use crate::paths::resolve_effective_output_dir;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -23,6 +24,8 @@ pub struct JobItem {
     pub target_format: Format,
     #[serde(default)]
     pub options: Option<ConversionOptions>,
+    #[serde(default)]
+    pub relative_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -264,11 +267,17 @@ pub async fn run_parallel_queue<F>(
                 None
             };
 
+            let eff_opts = item.options.unwrap_or(def_opts);
+            let job_output_dir = resolve_effective_output_dir(
+                out_dir.as_deref(),
+                item.relative_dir.as_deref(),
+                eff_opts.preserve_folder_structure,
+            );
             let req = ConversionRequest {
                 input_path: item.input_path,
                 target_format: item.target_format,
-                output_dir: out_dir,
-                options: item.options.unwrap_or(def_opts),
+                output_dir: job_output_dir,
+                options: eff_opts,
             };
 
             let status = match convert_file_with_hooks(

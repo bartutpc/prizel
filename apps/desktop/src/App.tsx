@@ -21,18 +21,22 @@ import {
   cancelJob,
   cleanupTemp,
   clearHistory,
+  expandPaths,
   getConfig,
   getConfigPath,
   getEngines,
   getHistory,
+  getHostPlatform,
   getImageThumbnail,
   inspectFiles,
+  inspectPaths,
   onExternalFilesOpened,
   onHistoryUpdated,
   onJobUpdated,
   onNativeFileDrop,
   onQueueFinished,
   pickFiles,
+  pickInputFolders,
   pickOutputDir,
   refreshEngines,
   removeHistoryItem,
@@ -46,6 +50,7 @@ import {
   type Format,
   type FormatCategory,
   type HistoryEntry,
+  type HostPlatform,
   type JobItemInput,
   type ThemeMode,
 } from "./lib/tauri";
@@ -62,6 +67,12 @@ const DEFAULT_CONFIG: AppConfig = {
   max_concurrency: 4,
   audio_bitrate_kbps: 192,
   video_quality: "balanced",
+  video_resolution: "original",
+  mute_audio: false,
+  preserve_folder_structure: true,
+  image_max_width: null,
+  image_max_height: null,
+  strip_metadata: false,
 };
 
 const THEME_CYCLE: ThemeMode[] = ["dark", "light", "system"];
@@ -96,6 +107,7 @@ export default function App() {
   const [savedNotice, setSavedNotice] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
+  const [hostPlatform, setHostPlatform] = useState<HostPlatform>("linux_other");
   const [refreshingEngines, setRefreshingEngines] = useState(false);
   const [rows, setRows] = useState<QueueRow[]>([]);
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
@@ -180,11 +192,17 @@ export default function App() {
   const addPaths = useCallback(
     async (paths: string[]) => {
       if (paths.length === 0) return;
-      const inspected = await inspectFiles(paths);
+      const expanded = await inspectPaths(paths);
+      if (expanded.truncated) {
+        pushToast("warning", t("toasts.folderScanTruncated", { max: 1000 }));
+      }
+      if (expanded.depth_limited) {
+        pushToast("info", t("toasts.folderScanDepthLimited", { max: 16 }));
+      }
       const nextRows: QueueRow[] = [];
       const unsupported: string[] = [];
 
-      for (const file of inspected) {
+      for (const file of expanded.entries) {
         if (file.error || !file.format || !file.format_label || !file.category) {
           const reason = file.error_payload
             ? formatError(file.error_payload)
@@ -198,6 +216,7 @@ export default function App() {
           id: `job-${rowCounter.current}-${Date.now()}`,
           path: file.path,
           fileName: file.file_name,
+          relativeDir: file.relative_dir ?? null,
           sizeBytes: file.size_bytes,
           category: file.category,
           sourceFormat: file.format,
@@ -208,6 +227,11 @@ export default function App() {
           dpiOverride: null,
           audioBitrateOverride: null,
           videoQualityOverride: null,
+          videoResolutionOverride: null,
+          muteAudioOverride: null,
+          imageMaxWidthOverride: undefined,
+          imageMaxHeightOverride: undefined,
+          stripMetadataOverride: null,
           status: { state: "idle" },
         });
       }
@@ -275,11 +299,17 @@ export default function App() {
           r.jpegQualityOverride !== null ||
           r.dpiOverride !== null ||
           r.audioBitrateOverride !== null ||
-          r.videoQualityOverride !== null;
+          r.videoQualityOverride !== null ||
+          r.videoResolutionOverride !== null ||
+          r.muteAudioOverride !== null ||
+          r.imageMaxWidthOverride !== undefined ||
+          r.imageMaxHeightOverride !== undefined ||
+          r.stripMetadataOverride !== null;
         return {
           id: r.id,
           input_path: r.path,
           target_format: r.targetFormat!,
+          relative_dir: r.relativeDir ?? undefined,
           options: hasOverride
             ? {
                 jpeg_quality: r.jpegQualityOverride ?? config.jpeg_quality,
@@ -289,6 +319,25 @@ export default function App() {
                 audio_bitrate_kbps:
                   r.audioBitrateOverride ?? config.audio_bitrate_kbps,
                 video_quality: r.videoQualityOverride ?? config.video_quality,
+                video_resolution:
+                  r.videoResolutionOverride ?? config.video_resolution,
+                mute_audio:
+                  r.muteAudioOverride !== null
+                    ? r.muteAudioOverride
+                    : config.mute_audio,
+                preserve_folder_structure: config.preserve_folder_structure,
+                image_max_width:
+                  r.imageMaxWidthOverride !== undefined
+                    ? r.imageMaxWidthOverride
+                    : config.image_max_width,
+                image_max_height:
+                  r.imageMaxHeightOverride !== undefined
+                    ? r.imageMaxHeightOverride
+                    : config.image_max_height,
+                strip_metadata:
+                  r.stripMetadataOverride !== null
+                    ? r.stripMetadataOverride
+                    : config.strip_metadata,
               }
             : undefined,
         };
@@ -326,6 +375,11 @@ export default function App() {
     await addPaths(selected);
   }, [addPaths, t]);
 
+  const handlePickFolders = useCallback(async () => {
+    const selected = await pickInputFolders(t("dialogs.pickFoldersTitle"));
+    await addPaths(selected);
+  }, [addPaths, t]);
+
   useEffect(() => {
     mountedRef.current = true;
     const timers = toastTimers.current;
@@ -358,6 +412,14 @@ export default function App() {
     void getEngines().then((list) => {
       if (active) setEngines(list);
     });
+
+    void getHostPlatform()
+      .then((platform) => {
+        if (active) setHostPlatform(platform);
+      })
+      .catch(() => {
+        // Fallback remains linux_other
+      });
 
     void getConfig().then((loaded) => {
       if (!active) return;
@@ -395,7 +457,28 @@ export default function App() {
       onDrop: (paths) => {
         if (!active) return;
         if (activeTabRef.current === "pdf_tools" && pdfDropHandlerRef.current) {
-          pdfDropHandlerRef.current(paths);
+          void expandPaths(paths)
+            .then((expanded) => {
+              if (!active || !pdfDropHandlerRef.current) return;
+              if (expanded.truncated) {
+                pushToast(
+                  "warning",
+                  i18nRef.current.t("toasts.folderScanTruncated", { max: 1000 }),
+                );
+              }
+              if (expanded.depth_limited) {
+                pushToast(
+                  "info",
+                  i18nRef.current.t("toasts.folderScanDepthLimited", { max: 16 }),
+                );
+              }
+              pdfDropHandlerRef.current(expanded.files.map((f) => f.path));
+            })
+            .catch(() => {
+              if (active && pdfDropHandlerRef.current) {
+                pdfDropHandlerRef.current(paths);
+              }
+            });
         } else {
           void addPathsRef.current(paths);
         }
@@ -594,7 +677,7 @@ export default function App() {
     let updated = 0;
     setRows((prev) =>
       prev.map((row) => {
-        if (row.category !== category || row.sourceFormat === target) {
+        if (row.category !== category) {
           return row;
         }
         const supported = row.targets.some(
@@ -766,6 +849,7 @@ export default function App() {
             id: `job-${rowCounter.current}-${Date.now()}`,
             path: file.path,
             fileName: file.file_name,
+            relativeDir: null,
             sizeBytes: file.size_bytes,
             category: file.category,
             sourceFormat: file.format,
@@ -776,6 +860,11 @@ export default function App() {
             dpiOverride: null,
             audioBitrateOverride: null,
             videoQualityOverride: null,
+            videoResolutionOverride: null,
+            muteAudioOverride: null,
+            imageMaxWidthOverride: undefined,
+            imageMaxHeightOverride: undefined,
+            stripMetadataOverride: null,
             status: { state: "idle" },
           };
           setRows((prev) => [...prev, nextRow]);
@@ -830,6 +919,7 @@ export default function App() {
                   compact={rows.length > 0}
                   disabled={queueRunning}
                   onPickFiles={() => void handlePickFiles()}
+                  onPickFolders={() => void handlePickFolders()}
                   onOpenCatalog={handleOpenCatalog}
                 />
 
@@ -854,6 +944,11 @@ export default function App() {
                   defaultDpi={config.pdf_render_dpi}
                   defaultAudioBitrate={config.audio_bitrate_kbps}
                   defaultVideoQuality={config.video_quality}
+                  defaultVideoResolution={config.video_resolution}
+                  defaultMuteAudio={config.mute_audio}
+                  defaultImageMaxWidth={config.image_max_width}
+                  defaultImageMaxHeight={config.image_max_height}
+                  defaultStripMetadata={config.strip_metadata}
                   onTargetChange={(id, format) =>
                     setRows((prev) =>
                       prev.map((row) =>
@@ -911,6 +1006,59 @@ export default function App() {
                       ),
                     )
                   }
+                  onVideoResolutionChange={(id, resolution) =>
+                    setRows((prev) =>
+                      prev.map((row) =>
+                        row.id === id
+                          ? {
+                              ...row,
+                              videoResolutionOverride: resolution,
+                              status: { state: "idle" },
+                            }
+                          : row,
+                      ),
+                    )
+                  }
+                  onMuteAudioChange={(id, value) =>
+                    setRows((prev) =>
+                      prev.map((row) =>
+                        row.id === id
+                          ? {
+                              ...row,
+                              muteAudioOverride: value,
+                              status: { state: "idle" },
+                            }
+                          : row,
+                      ),
+                    )
+                  }
+                  onImageMaxDimChange={(id, maxWidth, maxHeight) =>
+                    setRows((prev) =>
+                      prev.map((row) =>
+                        row.id === id
+                          ? {
+                              ...row,
+                              imageMaxWidthOverride: maxWidth,
+                              imageMaxHeightOverride: maxHeight,
+                              status: { state: "idle" },
+                            }
+                          : row,
+                      ),
+                    )
+                  }
+                  onStripMetadataChange={(id, value) =>
+                    setRows((prev) =>
+                      prev.map((row) =>
+                        row.id === id
+                          ? {
+                              ...row,
+                              stripMetadataOverride: value,
+                              status: { state: "idle" },
+                            }
+                          : row,
+                      ),
+                    )
+                  }
                   onRetryRow={handleRetryRow}
                   onRemove={handleRemoveRow}
                   onCancelJob={(id) => void cancelJob(id)}
@@ -946,6 +1094,7 @@ export default function App() {
                 config={config}
                 configPath={configPath}
                 engines={engines}
+                hostPlatform={hostPlatform}
                 refreshingEngines={refreshingEngines}
                 savedNotice={savedNotice}
                 onUpdate={(patch) => void handleUpdateConfig(patch)}

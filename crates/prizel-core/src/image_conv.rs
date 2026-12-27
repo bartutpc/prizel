@@ -82,21 +82,55 @@ pub fn flatten_on_white(img: &DynamicImage) -> RgbImage {
     out
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ImageProcessOptions {
+    pub jpeg_quality: u8,
+    pub max_width: Option<u32>,
+    pub max_height: Option<u32>,
+    pub strip_metadata: bool,
+}
+
+/// Downscales an image preserving aspect ratio only if it exceeds `max_width` or `max_height`.
+/// Never upscales smaller images.
+pub fn downscale_image_if_needed(
+    img: DynamicImage,
+    max_width: Option<u32>,
+    max_height: Option<u32>,
+) -> DynamicImage {
+    let mw = max_width.filter(|&v| v > 0);
+    let mh = max_height.filter(|&v| v > 0);
+    let (w, h) = (img.width(), img.height());
+    let exceeds_w = mw.is_some_and(|limit| w > limit);
+    let exceeds_h = mh.is_some_and(|limit| h > limit);
+    if !exceeds_w && !exceeds_h {
+        return img;
+    }
+    let target_w = mw.unwrap_or(w);
+    let target_h = mh.unwrap_or(h);
+    img.resize(target_w, target_h, FilterType::Lanczos3)
+}
+
 pub fn convert_image_sync(
     input: &Path,
     target: Format,
     staged_out: &Path,
-    jpeg_quality: u8,
+    opts: ImageProcessOptions,
 ) -> Result<(), PrizelError> {
     if target == Format::Pdf {
-        write_images_as_pdf(&[input.to_path_buf()], staged_out, jpeg_quality)?;
+        write_images_as_pdf_with_options(&[input.to_path_buf()], staged_out, opts)?;
         return Ok(());
     }
 
-    let img = load_image_with_exif(input)?;
-    let quality = jpeg_quality.clamp(1, 100);
+    let img = downscale_image_if_needed(
+        load_image_with_exif(input)?,
+        opts.max_width,
+        opts.max_height,
+    );
+    let quality = opts.jpeg_quality.clamp(1, 100);
     let engine = EngineId::NativeRust.display_name().to_string();
 
+    // Note: decoding via `load_image_with_exif` applies EXIF orientation to pixels
+    // and re-encoding via `image` omits EXIF/GPS/XMP/IPTC/text metadata blocks.
     match target {
         Format::Png => {
             img.save_with_format(staged_out, ImageFormat::Png)
@@ -179,6 +213,21 @@ pub fn write_images_as_pdf(
     output_path: &Path,
     jpeg_quality: u8,
 ) -> Result<usize, PrizelError> {
+    write_images_as_pdf_with_options(
+        inputs,
+        output_path,
+        ImageProcessOptions {
+            jpeg_quality,
+            ..ImageProcessOptions::default()
+        },
+    )
+}
+
+pub fn write_images_as_pdf_with_options(
+    inputs: &[PathBuf],
+    output_path: &Path,
+    opts: ImageProcessOptions,
+) -> Result<usize, PrizelError> {
     if inputs.is_empty() {
         return Err(PrizelError::InvalidInput(
             "PDF oluşturmak için en az 1 görsel seçilmelidir".to_string(),
@@ -186,11 +235,15 @@ pub fn write_images_as_pdf(
     }
 
     let engine = EngineId::NativeRust.display_name().to_string();
-    let quality = jpeg_quality.clamp(1, 100);
+    let quality = opts.jpeg_quality.clamp(1, 100);
 
     let mut pages_data: Vec<(u32, u32, f64, f64, Vec<u8>)> = Vec::with_capacity(inputs.len());
     for input in inputs {
-        let img = load_image_with_exif(input)?;
+        let img = downscale_image_if_needed(
+            load_image_with_exif(input)?,
+            opts.max_width,
+            opts.max_height,
+        );
         let rgb = flatten_on_white(&img);
         let width = rgb.width();
         let height = rgb.height();

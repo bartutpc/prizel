@@ -25,6 +25,7 @@ pub enum ErrorPayload {
     PdfRangeEmpty,
     PdfMergeNeedsTwo,
     PdfExtractEmpty,
+    PdfInvalidRotation { degrees: i32 },
     QueueEmpty,
     QueueAlreadyRunning,
     RevealFailed { detail: String },

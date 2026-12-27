@@ -28,6 +28,7 @@ export type ErrorPayload =
   | { code: "pdf_range_empty" }
   | { code: "pdf_merge_needs_two" }
   | { code: "pdf_extract_empty" }
+  | { code: "pdf_invalid_rotation"; degrees: number }
   | { code: "queue_empty" }
   | { code: "queue_already_running" }
   | { code: "reveal_failed"; detail: string };
@@ -119,6 +120,16 @@ export type ThemeMode = "system" | "dark" | "light";
 export type ConflictPolicy = "rename" | "overwrite" | "skip";
 export type MultiPagePdfMode = "subfolder" | "flat";
 export type VideoQuality = "fast" | "balanced" | "high";
+export type VideoResolution = "original" | "1080p" | "720p" | "480p";
+export type PdfRotationDegrees = 90 | 180 | 270;
+export type HostPlatform =
+  | "windows"
+  | "macos"
+  | "linux_arch"
+  | "linux_debian"
+  | "linux_fedora"
+  | "linux_suse"
+  | "linux_other";
 
 export interface AppConfig {
   language: AppLanguage;
@@ -132,6 +143,12 @@ export interface AppConfig {
   max_concurrency: number;
   audio_bitrate_kbps: number;
   video_quality: VideoQuality;
+  video_resolution: VideoResolution;
+  mute_audio: boolean;
+  preserve_folder_structure: boolean;
+  image_max_width: number | null;
+  image_max_height: number | null;
+  strip_metadata: boolean;
 }
 
 export interface ConversionOptions {
@@ -141,6 +158,12 @@ export interface ConversionOptions {
   multi_page_pdf_mode: MultiPagePdfMode;
   audio_bitrate_kbps: number;
   video_quality: VideoQuality;
+  video_resolution: VideoResolution;
+  mute_audio: boolean;
+  preserve_folder_structure: boolean;
+  image_max_width: number | null;
+  image_max_height: number | null;
+  strip_metadata: boolean;
 }
 
 export interface HistoryEntry {
@@ -200,11 +223,37 @@ export interface InspectedFile {
   error_payload?: ErrorPayload | null;
 }
 
+export interface ExpandedInputFile {
+  path: string;
+  relative_dir?: string | null;
+}
+
+export interface ExpandPathsResult {
+  files: ExpandedInputFile[];
+  truncated: boolean;
+  depth_limited: boolean;
+  skipped_symlinks: number;
+  skipped_hidden: number;
+}
+
+export interface InspectedPathEntry extends InspectedFile {
+  relative_dir?: string | null;
+}
+
+export interface ExpandedInspectResult {
+  entries: InspectedPathEntry[];
+  truncated: boolean;
+  depth_limited: boolean;
+  skipped_symlinks: number;
+  skipped_hidden: number;
+}
+
 export interface JobItemInput {
   id: string;
   input_path: string;
   target_format: Format;
   options?: ConversionOptions;
+  relative_dir?: string | null;
 }
 
 export type JobStatus =
@@ -340,6 +389,10 @@ export async function getEngines(): Promise<EngineInfo[]> {
   return invoke<EngineInfo[]>("get_engines");
 }
 
+export async function getHostPlatform(): Promise<HostPlatform> {
+  return invoke<HostPlatform>("get_host_platform");
+}
+
 export async function refreshEngines(): Promise<EngineInfo[]> {
   return invoke<EngineInfo[]>("refresh_engines");
 }
@@ -413,6 +466,20 @@ export async function pdfSplitAll(
   return invoke<PdfToolResult>("pdf_split_all", { input, outputDir });
 }
 
+export async function pdfRotate(
+  input: string,
+  degrees: PdfRotationDegrees,
+  ranges: string | null,
+  outputDir: string | null,
+): Promise<PdfToolResult> {
+  return invoke<PdfToolResult>("pdf_rotate", {
+    input,
+    degrees,
+    ranges,
+    outputDir,
+  });
+}
+
 export async function imagesToSinglePdf(
   inputs: string[],
   outputDir: string,
@@ -429,6 +496,14 @@ export async function imagesToSinglePdf(
 
 export async function inspectFiles(paths: string[]): Promise<InspectedFile[]> {
   return invoke<InspectedFile[]>("inspect_files", { paths });
+}
+
+export async function expandPaths(paths: string[]): Promise<ExpandPathsResult> {
+  return invoke<ExpandPathsResult>("expand_paths", { paths });
+}
+
+export async function inspectPaths(paths: string[]): Promise<ExpandedInspectResult> {
+  return invoke<ExpandedInspectResult>("inspect_paths", { paths });
 }
 
 export async function startQueue(
@@ -537,6 +612,16 @@ export async function pickOutputDir(title: string): Promise<string | null> {
   });
   if (!selected || Array.isArray(selected)) return null;
   return selected;
+}
+
+export async function pickInputFolders(title: string): Promise<string[]> {
+  const selected = await open({
+    multiple: true,
+    directory: true,
+    title,
+  });
+  if (!selected) return [];
+  return Array.isArray(selected) ? selected : [selected];
 }
 
 export async function onJobUpdated(

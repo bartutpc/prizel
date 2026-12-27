@@ -16,7 +16,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useI18n, type TranslationKey } from "../i18n";
 import type { Format, FormatCategory, HistoryEntry } from "../lib/tauri";
 
@@ -111,6 +111,17 @@ export function HistoryPanel({
   const { t, getEngineName, formatDuration, formatTimestamp } = useI18n();
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<FormatCategory | "all">("all");
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  useEffect(() => {
+    if (!confirmClear) return;
+    if (entries.length === 0) {
+      setConfirmClear(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setConfirmClear(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmClear, entries.length]);
 
   const stats = useMemo(() => {
     const totalBytes = entries.reduce((acc, e) => acc + e.output_size_bytes, 0);
@@ -158,14 +169,37 @@ export function HistoryPanel({
         </div>
 
         {entries.length > 0 && (
-          <button
-            type="button"
-            onClick={onClear}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            <span>{t("history.clear")}</span>
-          </button>
+          confirmClear ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClear(false);
+                  onClear();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-500"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{t("history.clearConfirm")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmClear(false)}
+                className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                {t("common.cancel")}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmClear(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{t("history.clear")}</span>
+            </button>
+          )
         )}
       </div>
 

@@ -1,6 +1,77 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HostPlatform {
+    Windows,
+    Macos,
+    LinuxArch,
+    LinuxDebian,
+    LinuxFedora,
+    LinuxSuse,
+    LinuxOther,
+}
+
+pub fn parse_linux_os_release(content: &str) -> HostPlatform {
+    let mut id_tokens: Vec<String> = Vec::new();
+    let mut id_like_tokens: Vec<String> = Vec::new();
+
+    for raw_line in content.lines() {
+        let line = raw_line.trim();
+        if let Some(rest) = line.strip_prefix("ID=") {
+            let cleaned = rest.trim_matches(|c| c == '"' || c == '\'').to_ascii_lowercase();
+            id_tokens.extend(cleaned.split_whitespace().map(ToOwned::to_owned));
+        } else if let Some(rest) = line.strip_prefix("ID_LIKE=") {
+            let cleaned = rest.trim_matches(|c| c == '"' || c == '\'').to_ascii_lowercase();
+            id_like_tokens.extend(cleaned.split_whitespace().map(ToOwned::to_owned));
+        }
+    }
+
+    for token in id_tokens.iter().chain(id_like_tokens.iter()) {
+        match token.as_str() {
+            "arch" | "cachyos" | "endeavouros" | "manjaro" | "garuda" | "artix" => {
+                return HostPlatform::LinuxArch;
+            }
+            "debian" | "ubuntu" | "linuxmint" | "pop" | "elementary" | "zorin" | "kali"
+            | "raspbian" => {
+                return HostPlatform::LinuxDebian;
+            }
+            "fedora" | "rhel" | "centos" | "rocky" | "almalinux" | "nobara" | "bazzite" => {
+                return HostPlatform::LinuxFedora;
+            }
+            "opensuse" | "opensuse-tumbleweed" | "opensuse-leap" | "suse" | "sles" => {
+                return HostPlatform::LinuxSuse;
+            }
+            _ => {}
+        }
+    }
+
+    HostPlatform::LinuxOther
+}
+
+pub fn detect_host_platform() -> HostPlatform {
+    #[cfg(target_os = "windows")]
+    {
+        HostPlatform::Windows
+    }
+    #[cfg(target_os = "macos")]
+    {
+        HostPlatform::Macos
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string("/etc/os-release")
+            .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
+            .map(|content| parse_linux_os_release(&content))
+            .unwrap_or(HostPlatform::LinuxOther)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        HostPlatform::LinuxOther
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EngineId {

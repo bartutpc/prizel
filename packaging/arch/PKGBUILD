@@ -1,6 +1,6 @@
 # Maintainer: Prizel Contributors
 pkgname=prizel
-pkgver=1.0.2
+pkgver=1.1.0
 pkgrel=1
 pkgdesc='Offline-first native desktop and CLI file converter (56 formats)'
 arch=('x86_64' 'aarch64')

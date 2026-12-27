@@ -1,14 +1,17 @@
 use prizel_core::config::{AppConfig, ConfigStore};
 use prizel_core::converter::{inspect_file, ConversionOptions, InspectedFile};
-use prizel_core::engines::{EngineInfo, EngineRegistry};
+use prizel_core::engines::{detect_host_platform, EngineInfo, EngineRegistry, HostPlatform};
 use prizel_core::error::ErrorPayload;
 use prizel_core::format::{clean_file_stem, detect_from_path, Format};
 use prizel_core::history::{HistoryEntry, HistoryStore};
 use prizel_core::image_conv::write_images_as_pdf;
-use prizel_core::paths::{cleanup_stale_temp_dirs, extract_file_args, resolve_output_path};
+use prizel_core::paths::{
+    cleanup_stale_temp_dirs, expand_input_paths, extract_file_args, resolve_output_path,
+    resolve_output_path_protected, ExpandPathsResult,
+};
 use prizel_core::pdf_tools::{
-    merge_pdfs_sync, parse_page_ranges, pdf_page_count, split_pdf_all_pages_sync,
-    split_pdf_extract_range_sync,
+    merge_pdfs_sync, parse_page_ranges, pdf_page_count, rotate_pdf_pages_sync,
+    split_pdf_all_pages_sync, split_pdf_extract_range_sync, PdfRotation,
 };
 use prizel_core::queue::{run_parallel_queue, JobItem, JobStatus, JobUpdate, QueueController};
 use serde::Serialize;
@@ -45,6 +48,11 @@ struct PdfToolResult {
 fn get_engines(state: State<'_, AppState>) -> Vec<EngineInfo> {
     let guard = state.engines.lock().expect("engines lock");
     guard.list().to_vec()
+}
+
+#[tauri::command]
+fn get_host_platform() -> HostPlatform {
+    detect_host_platform()
 }
 
 #[tauri::command]
@@ -207,7 +215,7 @@ async fn pdf_split_range(
         let started = Instant::now();
         let total = pdf_page_count(&input_path).map_err(|e| e.to_payload())?;
         let pages = parse_page_ranges(&ranges, total).map_err(|e| e.to_payload())?;
-        let stem = format!("{}_secilen", clean_file_stem(&input_path));
+        let stem = format!("{}_selected", clean_file_stem(&input_path));
         let target_dir = custom_dir
             .or_else(|| input_path.parent().map(std::path::Path::to_path_buf))
             .unwrap_or_else(|| PathBuf::from("."));
@@ -274,6 +282,69 @@ async fn pdf_split_all(
 }
 
 #[tauri::command]
+async fn pdf_rotate(
+    input: String,
+    degrees: i32,
+    ranges: Option<String>,
+    output_dir: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<PdfToolResult, ErrorPayload> {
+    let policy = state.config.lock().expect("config lock").conflict_policy;
+    let rotation = PdfRotation::from_degrees(degrees).map_err(|e| e.to_payload())?;
+    let input_path = PathBuf::from(input);
+    let custom_dir = output_dir
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    let range_spec = ranges
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    tokio::task::spawn_blocking(move || {
+        let started = Instant::now();
+        let selected_pages = match range_spec {
+            Some(spec) => {
+                let total = pdf_page_count(&input_path).map_err(|e| e.to_payload())?;
+                Some(parse_page_ranges(&spec, total).map_err(|e| e.to_payload())?)
+            }
+            None => None,
+        };
+        let stem = format!("{}_rotated", clean_file_stem(&input_path));
+        let target_dir = custom_dir
+            .or_else(|| input_path.parent().map(std::path::Path::to_path_buf))
+            .unwrap_or_else(|| PathBuf::from("."));
+        let out_path = resolve_output_path_protected(
+            &target_dir,
+            &stem,
+            "pdf",
+            policy,
+            &input_path,
+        )
+        .map_err(|e| e.to_payload())?;
+        let page_count = rotate_pdf_pages_sync(
+            &input_path,
+            rotation,
+            selected_pages.as_deref(),
+            &out_path,
+        )
+        .map_err(|e| e.to_payload())?;
+        let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+        Ok(PdfToolResult {
+            output_path: out_path.clone(),
+            output_files: vec![out_path],
+            output_count: 1,
+            page_count,
+            duration_ms: started.elapsed().as_millis() as u64,
+            output_size_bytes: size,
+        })
+    })
+    .await
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })?
+}
+
+#[tauri::command]
 async fn images_to_single_pdf(
     inputs: Vec<String>,
     output_dir: String,
@@ -308,6 +379,23 @@ async fn images_to_single_pdf(
     })?
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct InspectedPathEntry {
+    #[serde(flatten)]
+    file: InspectedFile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relative_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct ExpandedInspectResult {
+    entries: Vec<InspectedPathEntry>,
+    truncated: bool,
+    depth_limited: bool,
+    skipped_symlinks: usize,
+    skipped_hidden: usize,
+}
+
 #[tauri::command]
 fn inspect_files(paths: Vec<String>, state: State<'_, AppState>) -> Vec<InspectedFile> {
     let engines = state.engines.lock().expect("engines lock").clone();
@@ -315,6 +403,47 @@ fn inspect_files(paths: Vec<String>, state: State<'_, AppState>) -> Vec<Inspecte
         .into_iter()
         .map(|p| inspect_file(&PathBuf::from(p), &engines))
         .collect()
+}
+
+#[tauri::command]
+async fn expand_paths(paths: Vec<String>) -> Result<ExpandPathsResult, ErrorPayload> {
+    let input_paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tokio::task::spawn_blocking(move || expand_input_paths(&input_paths))
+        .await
+        .map_err(|err| ErrorPayload::InvalidInput {
+            detail: err.to_string(),
+        })
+}
+
+#[tauri::command]
+async fn inspect_paths(
+    paths: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<ExpandedInspectResult, ErrorPayload> {
+    let engines = state.engines.lock().expect("engines lock").clone();
+    let input_paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tokio::task::spawn_blocking(move || {
+        let expanded = expand_input_paths(&input_paths);
+        let entries = expanded
+            .files
+            .into_iter()
+            .map(|item| InspectedPathEntry {
+                file: inspect_file(&item.path, &engines),
+                relative_dir: item.relative_dir,
+            })
+            .collect();
+        ExpandedInspectResult {
+            entries,
+            truncated: expanded.truncated,
+            depth_limited: expanded.depth_limited,
+            skipped_symlinks: expanded.skipped_symlinks,
+            skipped_hidden: expanded.skipped_hidden,
+        }
+    })
+    .await
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })
 }
 
 #[tauri::command]
@@ -482,6 +611,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             get_engines,
+            get_host_platform,
             refresh_engines,
             get_config,
             save_config,
@@ -496,8 +626,11 @@ pub fn run() {
             pdf_merge,
             pdf_split_range,
             pdf_split_all,
+            pdf_rotate,
             images_to_single_pdf,
             inspect_files,
+            expand_paths,
+            inspect_paths,
             start_queue,
             cancel_job,
             cancel_all,

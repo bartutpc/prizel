@@ -2,15 +2,15 @@ use crate::archive_conv::convert_archive_sync;
 #[cfg(feature = "external-tools")]
 use crate::archive_conv::pack_directory_to_archive_sync;
 use crate::branding::DEFAULT_TIMEOUT_SECS;
-use crate::config::{AppConfig, ConflictPolicy, MultiPagePdfMode, VideoQuality};
+use crate::config::{AppConfig, ConflictPolicy, MultiPagePdfMode, VideoQuality, VideoResolution};
 use crate::data_conv::convert_data_sync;
 use crate::engines::{EngineId, EngineRegistry};
 use crate::error::{ErrorPayload, PrizelError};
 use crate::format::{clean_file_stem, detect_from_path, Format, FormatCategory};
-use crate::image_conv::convert_image_sync;
-use crate::paths::{move_file_cross_fs, resolve_output_path, TempJobDir};
+use crate::image_conv::{convert_image_sync, ImageProcessOptions};
+use crate::paths::{move_file_cross_fs, resolve_output_path_protected, TempJobDir};
 #[cfg(feature = "external-tools")]
-use crate::paths::resolve_output_dir_path;
+use crate::paths::{resolve_output_dir_path, resolve_output_path};
 use crate::subtitle_conv::convert_subtitle_sync;
 use pulldown_cmark::{html as md_html, Options as MdOptions, Parser as MdParser};
 use scraper::{Html, Node};
@@ -32,6 +32,12 @@ pub struct ConversionOptions {
     pub multi_page_pdf_mode: MultiPagePdfMode,
     pub audio_bitrate_kbps: u16,
     pub video_quality: VideoQuality,
+    pub video_resolution: VideoResolution,
+    pub mute_audio: bool,
+    pub preserve_folder_structure: bool,
+    pub image_max_width: Option<u32>,
+    pub image_max_height: Option<u32>,
+    pub strip_metadata: bool,
 }
 
 impl Default for ConversionOptions {
@@ -49,6 +55,12 @@ impl From<&AppConfig> for ConversionOptions {
             multi_page_pdf_mode: cfg.multi_page_pdf_mode,
             audio_bitrate_kbps: cfg.audio_bitrate_kbps,
             video_quality: cfg.video_quality,
+            video_resolution: cfg.video_resolution,
+            mute_audio: cfg.mute_audio,
+            preserve_folder_structure: cfg.preserve_folder_structure,
+            image_max_width: cfg.image_max_width,
+            image_max_height: cfg.image_max_height,
+            strip_metadata: cfg.strip_metadata,
         }
     }
 }
@@ -58,7 +70,24 @@ impl ConversionOptions {
         self.jpeg_quality = self.jpeg_quality.clamp(1, 100);
         self.pdf_render_dpi = self.pdf_render_dpi.clamp(72, 600);
         self.audio_bitrate_kbps = self.audio_bitrate_kbps.clamp(64, 320);
+        self.image_max_width = self
+            .image_max_width
+            .filter(|&v| v > 0)
+            .map(|v| v.clamp(16, 16384));
+        self.image_max_height = self
+            .image_max_height
+            .filter(|&v| v > 0)
+            .map(|v| v.clamp(16, 16384));
         self
+    }
+
+    pub fn image_process_options(&self) -> ImageProcessOptions {
+        ImageProcessOptions {
+            jpeg_quality: self.jpeg_quality,
+            max_width: self.image_max_width,
+            max_height: self.image_max_height,
+            strip_metadata: self.strip_metadata,
+        }
     }
 }
 
@@ -159,6 +188,9 @@ pub fn targets_for(source: Format, engines: &EngineRegistry) -> Vec<TargetOption
             .collect();
         out.push((Format::Pdf, EngineId::NativeRust));
         out.push((Format::Avif, EngineId::AvifEnc));
+        if source.supports_same_format_processing() {
+            out.push((source, EngineId::NativeRust));
+        }
         out
     } else if source == Format::Svg {
         vec![
@@ -201,6 +233,9 @@ pub fn targets_for(source: Format, engines: &EngineRegistry) -> Vec<TargetOption
             .filter(|&f| f != source)
             .map(|f| (f, EngineId::Ffmpeg))
             .collect();
+        if source.supports_same_format_processing() {
+            out.push((source, EngineId::Ffmpeg));
+        }
         out.push((Format::Gif, EngineId::Ffmpeg));
         for &audio_fmt in Format::AUDIO_FORMATS {
             out.push((audio_fmt, EngineId::Ffmpeg));
@@ -404,7 +439,7 @@ pub fn resolve_route(
     target: Format,
     engines: &EngineRegistry,
 ) -> Result<TargetOption, PrizelError> {
-    if source == target {
+    if source == target && !source.supports_same_format_processing() {
         return Err(PrizelError::structured(
             ErrorPayload::SameSourceAndTarget {
                 format: source.label().to_string(),
@@ -492,11 +527,12 @@ pub async fn convert_file_with_hooks(
 
     // Pre-check conflict for single-file outputs so Skip avoids wasting conversion work.
     if !is_pdf_to_images && options.conflict_policy == ConflictPolicy::Skip {
-        let _ = resolve_output_path(
+        let _ = resolve_output_path_protected(
             &target_dir,
             &stem,
             req.target_format.extension(),
             ConflictPolicy::Skip,
+            &req.input_path,
         )?;
     }
 
@@ -557,7 +593,7 @@ pub async fn convert_file_with_hooks(
                     MultiPagePdfMode::Subfolder => {
                         let subfolder = resolve_output_dir_path(
                             &target_dir,
-                            &format!("{stem}_sayfalar"),
+                            &format!("{stem}_pages"),
                             options.conflict_policy,
                         )?;
                         fs::create_dir_all(&subfolder).map_err(|source| PrizelError::Io {
@@ -567,7 +603,7 @@ pub async fn convert_file_with_hooks(
 
                         for (idx, src) in rendered.iter().enumerate() {
                             let sz = non_empty_file_size(src, &route.engine_name)?;
-                            let page_name = format!("sayfa_{:0width$}.{ext}", idx + 1);
+                            let page_name = format!("page_{:0width$}.{ext}", idx + 1);
                             let dst = subfolder.join(page_name);
                             move_file_cross_fs(src, &dst).map_err(|source| PrizelError::Io {
                                 path: dst.display().to_string(),
@@ -581,7 +617,7 @@ pub async fn convert_file_with_hooks(
                     MultiPagePdfMode::Flat => {
                         for (idx, src) in rendered.iter().enumerate() {
                             let sz = non_empty_file_size(src, &route.engine_name)?;
-                            let page_stem = format!("{stem}_sayfa_{:0width$}", idx + 1);
+                            let page_stem = format!("{stem}_page_{:0width$}", idx + 1);
                             let dst = resolve_output_path(
                                 &target_dir,
                                 &page_stem,
@@ -619,9 +655,9 @@ pub async fn convert_file_with_hooks(
             let input = req.input_path.clone();
             let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
             let out_for_task = out_path.clone();
-            let quality = options.jpeg_quality;
+            let img_opts = options.image_process_options();
             tokio::task::spawn_blocking(move || {
-                convert_image_sync(&input, dst, &out_for_task, quality)
+                convert_image_sync(&input, dst, &out_for_task, img_opts)
             })
             .await
             .map_err(|err| PrizelError::ConversionFailed {
@@ -795,7 +831,7 @@ pub async fn convert_file_with_hooks(
                 &out_path,
                 dst,
                 options.pdf_render_dpi,
-                options.jpeg_quality,
+                options.image_process_options(),
                 timeout,
                 cancel.clone(),
             )
@@ -816,7 +852,7 @@ pub async fn convert_file_with_hooks(
                 &req.input_path,
                 &out_path,
                 dst,
-                options.jpeg_quality,
+                options.image_process_options(),
                 timeout,
                 cancel.clone(),
             )
@@ -837,7 +873,7 @@ pub async fn convert_file_with_hooks(
                 &req.input_path,
                 &out_path,
                 dst,
-                options.jpeg_quality,
+                options.image_process_options(),
                 timeout,
                 cancel.clone(),
             )
@@ -857,7 +893,7 @@ pub async fn convert_file_with_hooks(
                 &temp,
                 &req.input_path,
                 &out_path,
-                options.jpeg_quality,
+                options.image_process_options(),
                 timeout,
                 cancel.clone(),
             )
@@ -939,11 +975,12 @@ pub async fn convert_file_with_hooks(
         let _guard = commit_lock
             .as_ref()
             .map(|m| m.lock().unwrap_or_else(|e| e.into_inner()));
-        let dst = resolve_output_path(
+        let dst = resolve_output_path_protected(
             &target_dir,
             &stem,
             req.target_format.extension(),
             options.conflict_policy,
+            &req.input_path,
         )?;
         move_file_cross_fs(&staged_out, &dst).map_err(|source| PrizelError::Io {
             path: dst.display().to_string(),
@@ -1221,6 +1258,14 @@ async fn probe_media_duration_us(
 }
 
 #[cfg(feature = "external-tools")]
+fn video_scale_filter(resolution: VideoResolution) -> String {
+    match resolution.max_height() {
+        Some(max_h) => format!("scale=-2:'trunc(min({max_h},ih)/2)*2'"),
+        None => "scale=trunc(iw/2)*2:trunc(ih/2)*2".to_string(),
+    }
+}
+
+#[cfg(feature = "external-tools")]
 #[allow(clippy::too_many_arguments)]
 async fn run_ffmpeg(
     ffmpeg_bin: &Path,
@@ -1243,6 +1288,7 @@ async fn run_ffmpeg(
     };
 
     let bitrate = format!("{}k", options.audio_bitrate_kbps.clamp(64, 320));
+    let vf_scale = video_scale_filter(options.video_resolution);
     let mut cmd = Command::new(ffmpeg_bin);
     cmd.arg("-y")
         .arg("-nostdin")
@@ -1307,7 +1353,7 @@ async fn run_ffmpeg(
             };
             cmd.args([
                 "-vf",
-                "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                &vf_scale,
                 "-c:v",
                 "libvpx-vp9",
                 "-b:v",
@@ -1320,11 +1366,12 @@ async fn run_ffmpeg(
                 cpu_used,
                 "-pix_fmt",
                 "yuv420p",
-                "-c:a",
-                "libopus",
-                "-b:a",
-                &bitrate,
             ]);
+            if options.mute_audio {
+                cmd.arg("-an");
+            } else {
+                cmd.args(["-c:a", "libopus", "-b:a", &bitrate]);
+            }
         }
         Format::Wmv => {
             let qv = match options.video_quality {
@@ -1332,18 +1379,12 @@ async fn run_ffmpeg(
                 VideoQuality::Balanced => "5",
                 VideoQuality::High => "2",
             };
-            cmd.args([
-                "-vf",
-                "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-                "-c:v",
-                "wmv2",
-                "-q:v",
-                qv,
-                "-c:a",
-                "wmav2",
-                "-b:a",
-                &bitrate,
-            ]);
+            cmd.args(["-vf", &vf_scale, "-c:v", "wmv2", "-q:v", qv]);
+            if options.mute_audio {
+                cmd.arg("-an");
+            } else {
+                cmd.args(["-c:a", "wmav2", "-b:a", &bitrate]);
+            }
         }
         Format::Mp4 | Format::Mov | Format::Mkv | Format::Avi | Format::Flv | Format::Ts => {
             let (crf, preset) = match options.video_quality {
@@ -1353,7 +1394,7 @@ async fn run_ffmpeg(
             };
             cmd.args([
                 "-vf",
-                "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                &vf_scale,
                 "-c:v",
                 "libx264",
                 "-preset",
@@ -1363,7 +1404,9 @@ async fn run_ffmpeg(
                 "-pix_fmt",
                 "yuv420p",
             ]);
-            if target == Format::Avi {
+            if options.mute_audio {
+                cmd.arg("-an");
+            } else if target == Format::Avi {
                 cmd.args(["-c:a", "libmp3lame", "-b:a", &bitrate]);
             } else {
                 cmd.args(["-c:a", "aac", "-b:a", &bitrate]);
@@ -1381,6 +1424,10 @@ async fn run_ffmpeg(
                 target.label()
             )));
         }
+    }
+
+    if options.strip_metadata && !target.is_subtitle() {
+        cmd.args(["-map_metadata", "-1"]);
     }
 
     cmd.arg(output_path);
@@ -1605,7 +1652,7 @@ async fn run_rsvg_convert(
     output_path: &Path,
     target: Format,
     dpi: u16,
-    jpeg_quality: u8,
+    image_opts: ImageProcessOptions,
     timeout: Duration,
     cancel: CancellationToken,
 ) -> Result<(), PrizelError> {
@@ -1635,7 +1682,9 @@ async fn run_rsvg_convert(
         return Ok(());
     }
 
-    let tmp_png = if target == Format::Png {
+    let needs_postprocess =
+        image_opts.max_width.is_some() || image_opts.max_height.is_some() || image_opts.strip_metadata;
+    let tmp_png = if target == Format::Png && !needs_postprocess {
         output_path.to_path_buf()
     } else {
         temp.in_dir().join("svg_rendered.png")
@@ -1665,10 +1714,10 @@ async fn run_rsvg_convert(
         });
     }
 
-    if target != Format::Png {
+    if target != Format::Png || needs_postprocess {
         let out_clone = output_path.to_path_buf();
         tokio::task::spawn_blocking(move || {
-            convert_image_sync(&tmp_png, target, &out_clone, jpeg_quality)
+            convert_image_sync(&tmp_png, target, &out_clone, image_opts)
         })
         .await
         .map_err(|err| PrizelError::ConversionFailed {
@@ -1688,7 +1737,7 @@ async fn run_heif_convert(
     input_path: &Path,
     output_path: &Path,
     target: Format,
-    jpeg_quality: u8,
+    image_opts: ImageProcessOptions,
     timeout: Duration,
     cancel: CancellationToken,
 ) -> Result<(), PrizelError> {
@@ -1722,7 +1771,9 @@ async fn run_heif_convert(
         })?
     };
 
-    if target == Format::Png {
+    let needs_postprocess =
+        image_opts.max_width.is_some() || image_opts.max_height.is_some() || image_opts.strip_metadata;
+    if target == Format::Png && !needs_postprocess {
         move_file_cross_fs(&actual_png, output_path).map_err(|source| PrizelError::Io {
             path: output_path.display().to_string(),
             source,
@@ -1732,7 +1783,7 @@ async fn run_heif_convert(
 
     let out_clone = output_path.to_path_buf();
     tokio::task::spawn_blocking(move || {
-        convert_image_sync(&actual_png, target, &out_clone, jpeg_quality)
+        convert_image_sync(&actual_png, target, &out_clone, image_opts)
     })
     .await
     .map_err(|err| PrizelError::ConversionFailed {
@@ -1751,14 +1802,16 @@ async fn run_avifdec(
     input_path: &Path,
     output_path: &Path,
     target: Format,
-    jpeg_quality: u8,
+    image_opts: ImageProcessOptions,
     timeout: Duration,
     cancel: CancellationToken,
 ) -> Result<(), PrizelError> {
     use crate::process::run_command;
     use tokio::process::Command;
 
-    let decoded_png = if target == Format::Png {
+    let needs_postprocess =
+        image_opts.max_width.is_some() || image_opts.max_height.is_some() || image_opts.strip_metadata;
+    let decoded_png = if target == Format::Png && !needs_postprocess {
         output_path.to_path_buf()
     } else {
         temp.in_dir().join("avif_decoded.png")
@@ -1773,10 +1826,10 @@ async fn run_avifdec(
         });
     }
 
-    if target != Format::Png {
+    if target != Format::Png || needs_postprocess {
         let out_clone = output_path.to_path_buf();
         tokio::task::spawn_blocking(move || {
-            convert_image_sync(&decoded_png, target, &out_clone, jpeg_quality)
+            convert_image_sync(&decoded_png, target, &out_clone, image_opts)
         })
         .await
         .map_err(|err| PrizelError::ConversionFailed {
@@ -1794,7 +1847,7 @@ async fn run_avifenc(
     temp: &TempJobDir,
     input_path: &Path,
     output_path: &Path,
-    jpeg_quality: u8,
+    image_opts: ImageProcessOptions,
     timeout: Duration,
     cancel: CancellationToken,
 ) -> Result<(), PrizelError> {
@@ -1804,14 +1857,22 @@ async fn run_avifenc(
     let normalized_png = temp.in_dir().join("avif_source.png");
     let src_clone = input_path.to_path_buf();
     let png_clone = normalized_png.clone();
-    tokio::task::spawn_blocking(move || convert_image_sync(&src_clone, Format::Png, &png_clone, 100))
-        .await
-        .map_err(|err| PrizelError::ConversionFailed {
-            engine: EngineId::AvifEnc.display_name().to_string(),
-            detail: format!("AVIF ön işleme görevi çöktü: {err}"),
-        })??;
+    let preprocess_opts = ImageProcessOptions {
+        jpeg_quality: 100,
+        max_width: image_opts.max_width,
+        max_height: image_opts.max_height,
+        strip_metadata: image_opts.strip_metadata,
+    };
+    tokio::task::spawn_blocking(move || {
+        convert_image_sync(&src_clone, Format::Png, &png_clone, preprocess_opts)
+    })
+    .await
+    .map_err(|err| PrizelError::ConversionFailed {
+        engine: EngineId::AvifEnc.display_name().to_string(),
+        detail: format!("AVIF ön işleme görevi çöktü: {err}"),
+    })??;
 
-    let quality_str = jpeg_quality.clamp(1, 100).to_string();
+    let quality_str = image_opts.jpeg_quality.clamp(1, 100).to_string();
     let mut cmd = Command::new(bin);
     cmd.arg("-q")
         .arg(&quality_str)

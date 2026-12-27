@@ -221,6 +221,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
             return t("errors.pdfMergeNeedsTwo");
           case "pdf_extract_empty":
             return t("errors.pdfExtractEmpty");
+          case "pdf_invalid_rotation":
+            return t("errors.pdfInvalidRotation", { degrees: err.degrees });
           case "queue_empty":
             return t("errors.queueEmpty");
           case "queue_already_running":

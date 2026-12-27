@@ -1,6 +1,7 @@
 use image::{ImageFormat, Rgba, RgbaImage};
 use prizel_core::config::{
     AppConfig, ConfigStore, ConflictPolicy, Language, MultiPagePdfMode, ThemeMode, VideoQuality,
+    VideoResolution,
 };
 use prizel_core::converter::{
     convert_file, convert_file_with_hooks, targets_for, ConversionOptions, ConversionRequest,
@@ -205,9 +206,30 @@ fn test_targets_matrix_excludes_pdf_to_docx_and_reports_missing_engines() {
     assert_eq!(avif_opt.engine, EngineId::AvifEnc);
     assert_eq!(avif_opt.unavailable_reason.as_deref(), Some("avifenc gerekli"));
     assert!(img_targets.iter().any(|t| t.format == Format::Pdf));
-    assert!(img_targets.iter().all(|t| t.format != Format::Png));
+    assert_eq!(
+        img_targets.last().map(|t| (t.format, t.available)),
+        Some((Format::Png, true))
+    );
+
+    let jpg_targets = targets_for(Format::Jpg, &native);
+    assert_eq!(
+        jpg_targets.last().map(|t| (t.format, t.available)),
+        Some((Format::Jpg, true))
+    );
+
+    let webp_targets = targets_for(Format::Webp, &native);
+    assert!(webp_targets.iter().all(|t| t.format != Format::Webp));
+
+    let mp4_targets = targets_for(Format::Mp4, &native);
+    let mp4_same = mp4_targets.iter().find(|t| t.format == Format::Mp4).unwrap();
+    assert_eq!(mp4_same.engine, EngineId::Ffmpeg);
+    assert_ne!(mp4_targets[0].format, Format::Mp4);
+
+    let mkv_targets = targets_for(Format::Mkv, &native);
+    assert!(mkv_targets.iter().all(|t| t.format != Format::Mkv));
 
     let docx_targets = targets_for(Format::Docx, &native);
+    assert!(docx_targets.iter().all(|t| t.format != Format::Docx));
     let pdf_opt = docx_targets.iter().find(|t| t.format == Format::Pdf).unwrap();
     assert!(!pdf_opt.available);
     assert_eq!(pdf_opt.unavailable_reason.as_deref(), Some("LibreOffice gerekli"));
@@ -289,6 +311,12 @@ fn test_config_store_roundtrip_and_sanitization() {
     assert_eq!(def.theme, ThemeMode::Dark);
     assert_eq!(def.conflict_policy, ConflictPolicy::Rename);
     assert_eq!(def.jpeg_quality, 85);
+    assert_eq!(def.video_resolution, VideoResolution::Original);
+    assert!(!def.mute_audio);
+    assert!(def.preserve_folder_structure);
+    assert_eq!(def.image_max_width, None);
+    assert_eq!(def.image_max_height, None);
+    assert!(!def.strip_metadata);
 
     let custom = AppConfig {
         language: Language::De,
@@ -302,6 +330,12 @@ fn test_config_store_roundtrip_and_sanitization() {
         max_concurrency: 99,
         audio_bitrate_kbps: 999,
         video_quality: VideoQuality::High,
+        video_resolution: VideoResolution::P720,
+        mute_audio: true,
+        preserve_folder_structure: false,
+        image_max_width: Some(5),
+        image_max_height: Some(99999),
+        strip_metadata: true,
     };
     let saved = store.save(&custom).expect("save config");
     assert_eq!(saved.jpeg_quality, 100);
@@ -310,6 +344,21 @@ fn test_config_store_roundtrip_and_sanitization() {
     assert_eq!(saved.max_concurrency, 8);
     assert_eq!(saved.audio_bitrate_kbps, 320);
     assert_eq!(saved.video_quality, VideoQuality::High);
+    assert_eq!(saved.video_resolution, VideoResolution::P720);
+    assert!(saved.mute_audio);
+    assert!(!saved.preserve_folder_structure);
+    assert_eq!(saved.image_max_width, Some(16));
+    assert_eq!(saved.image_max_height, Some(16384));
+    assert!(saved.strip_metadata);
+
+    let zero_dims = AppConfig {
+        image_max_width: Some(0),
+        image_max_height: Some(0),
+        ..saved.clone()
+    }
+    .sanitized();
+    assert_eq!(zero_dims.image_max_width, None);
+    assert_eq!(zero_dims.image_max_height, None);
 
     let loaded = store.load();
     assert_eq!(loaded, saved);
@@ -333,6 +382,12 @@ fn test_config_backwards_compat_without_max_concurrency() {
     assert_eq!(loaded.theme, ThemeMode::Light);
     assert_eq!(loaded.jpeg_quality, 90);
     assert_eq!(loaded.max_concurrency, 4);
+    assert_eq!(loaded.video_resolution, VideoResolution::Original);
+    assert!(!loaded.mute_audio);
+    assert!(loaded.preserve_folder_structure);
+    assert_eq!(loaded.image_max_width, None);
+    assert_eq!(loaded.image_max_height, None);
+    assert!(!loaded.strip_metadata);
 }
 
 #[test]
@@ -394,6 +449,7 @@ async fn test_parallel_queue_avoids_filename_collisions() {
             input_path: md,
             target_format: Format::Html,
             options: None,
+            relative_dir: None,
         });
     }
 
@@ -438,6 +494,7 @@ async fn test_parallel_queue_individual_job_cancellation() {
             input_path: md,
             target_format: Format::Html,
             options: None,
+            relative_dir: None,
         });
     }
 
@@ -657,8 +714,16 @@ fn test_pdf_tools_merge_split_and_images_to_pdf() {
         split_pdf_all_pages_sync(&img_pdf, dir.path(), "galeri", ConflictPolicy::Rename)
             .expect("tüm sayfaları böl");
     assert!(subfolder.is_dir());
+    assert!(
+        subfolder
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|n| n.starts_with("galeri_pages")),
+        "beklenen klasör adı galeri_pages*, gelen: {}",
+        subfolder.display()
+    );
     assert_eq!(created.len(), 3);
-    assert!(created[0].ends_with("sayfa_01.pdf"));
+    assert!(created[0].ends_with("page_01.pdf"));
     assert_eq!(pdf_page_count(&created[2]).unwrap(), 1);
 }
 
@@ -1100,8 +1165,9 @@ async fn test_full_beta_matrix_documents_images_and_multipage_pdf() {
     .expect("Multi-page PDF -> PNG subfolder");
     assert_eq!(subfolder_res.output_count, 2, "2 sayfa üretilmeli");
     assert!(subfolder_res.output_path.is_dir());
-    assert!(subfolder_res.output_files[0].ends_with("sayfa_01.png"));
-    assert!(subfolder_res.output_files[1].ends_with("sayfa_02.png"));
+    assert!(subfolder_res.output_path.ends_with("cok_sayfa_pages"));
+    assert!(subfolder_res.output_files[0].ends_with("page_01.png"));
+    assert!(subfolder_res.output_files[1].ends_with("page_02.png"));
 
     let flat_dir = dir.path().join("flat");
     fs::create_dir_all(&flat_dir).unwrap();
@@ -1123,7 +1189,7 @@ async fn test_full_beta_matrix_documents_images_and_multipage_pdf() {
     .await
     .expect("Multi-page PDF -> PNG flat");
     assert_eq!(flat_res.output_count, 2);
-    assert!(flat_res.output_files[0].ends_with("cok_sayfa_sayfa_01.png"));
+    assert!(flat_res.output_files[0].ends_with("cok_sayfa_page_01.png"));
 
     // Document matrix sanity check (Turkish Unicode round-trip)
     let md_path = dir.path().join("tr_ornek.md");
@@ -1247,12 +1313,14 @@ async fn test_full_beta_matrix_documents_images_and_multipage_pdf() {
             input_path: md_path.clone(),
             target_format: Format::Html,
             options: None,
+            relative_dir: None,
         },
         JobItem {
             id: "2".to_string(),
             input_path: md_path,
             target_format: Format::Html,
             options: None,
+            relative_dir: None,
         },
     ];
     let controller = QueueController::new();
@@ -2149,4 +2217,684 @@ fn test_normalize_file_uri_path_windows_and_unix() {
         normalize_file_uri_path("/home/bartu/test.png", false),
         "/home/bartu/test.png"
     );
+}
+
+#[test]
+fn test_expand_input_paths_recursive_limits_and_symlink_cycle() {
+    use prizel_core::paths::expand_input_paths_with_limits;
+
+    let dir = TestDir::new();
+    let root = dir.path().join("photos");
+    let sub_a = root.join("sub_a");
+    let sub_b = sub_a.join("deep");
+    let hidden_dir = root.join(".hidden");
+    fs::create_dir_all(&sub_b).unwrap();
+    fs::create_dir_all(&hidden_dir).unwrap();
+
+    fs::write(root.join("a.txt"), b"a").unwrap();
+    fs::write(root.join(".DS_Store"), b"hidden").unwrap();
+    fs::write(root.join("Thumbs.db"), b"thumbs").unwrap();
+    fs::write(root.join("desktop.ini"), b"ini").unwrap();
+    fs::write(hidden_dir.join("secret.txt"), b"secret").unwrap();
+    fs::write(sub_a.join("b.txt"), b"b").unwrap();
+    fs::write(sub_b.join("c.txt"), b"c").unwrap();
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&root, sub_a.join("loop")).unwrap();
+        std::os::unix::fs::symlink(root.join("missing.txt"), root.join("dangling.txt")).unwrap();
+    }
+
+    // Normal recursive scan skips hidden/system entries and symlink loops without infinite recursion
+    let full = expand_input_paths_with_limits(std::slice::from_ref(&root), 100, 16);
+    assert!(!full.truncated);
+    assert!(!full.depth_limited);
+    assert!(full.skipped_hidden >= 4);
+    #[cfg(unix)]
+    assert!(full.skipped_symlinks >= 2);
+    assert_eq!(full.files.len(), 3);
+    assert_eq!(full.files[0].relative_dir, Some(PathBuf::from("photos")));
+    assert_eq!(
+        full.files[1].relative_dir,
+        Some(PathBuf::from("photos").join("sub_a"))
+    );
+    assert_eq!(
+        full.files[2].relative_dir,
+        Some(PathBuf::from("photos").join("sub_a").join("deep"))
+    );
+
+    // Depth limit skips deep/ (depth 1 -> sub_a is entered at depth 1; deep is at depth >= 1)
+    let depth_limited = expand_input_paths_with_limits(std::slice::from_ref(&root), 100, 1);
+    assert!(depth_limited.depth_limited);
+    assert_eq!(depth_limited.files.len(), 2);
+
+    // File count limit sets truncated only when more files remain
+    let exact = expand_input_paths_with_limits(std::slice::from_ref(&root), 3, 16);
+    assert!(!exact.truncated);
+    assert_eq!(exact.files.len(), 3);
+
+    let truncated = expand_input_paths_with_limits(std::slice::from_ref(&root), 2, 16);
+    assert!(truncated.truncated);
+    assert_eq!(truncated.files.len(), 2);
+}
+
+#[tokio::test]
+async fn test_parallel_queue_preserve_folder_structure() {
+    use prizel_core::paths::resolve_effective_output_dir;
+
+    let dir = TestDir::new();
+    let src_root = dir.path().join("src");
+    let nested = src_root.join("2026").join("notes");
+    fs::create_dir_all(&nested).unwrap();
+    let md_path = nested.join("hello.md");
+    fs::write(&md_path, "# Hello\n\nWorld\n").unwrap();
+
+    // Path traversal segments must be stripped
+    let base = dir.path().join("out_base");
+    let sanitized = resolve_effective_output_dir(
+        Some(&base),
+        Some(Path::new("../escape/sub")),
+        true,
+    );
+    assert_eq!(sanitized, Some(base.join("escape").join("sub")));
+    assert_eq!(
+        resolve_effective_output_dir(None, Some(Path::new("a/b")), true),
+        None
+    );
+
+    let engines = Arc::new(EngineRegistry::native_only());
+    let out_preserved = dir.path().join("out_preserved");
+    let items_preserved = vec![JobItem {
+        id: "p1".to_string(),
+        input_path: md_path.clone(),
+        target_format: Format::Html,
+        options: Some(ConversionOptions {
+            preserve_folder_structure: true,
+            ..ConversionOptions::default()
+        }),
+        relative_dir: Some(PathBuf::from("src/2026/notes")),
+    }];
+    let mut preserved_outputs = Vec::new();
+    run_parallel_queue(
+        items_preserved,
+        Some(out_preserved.clone()),
+        ConversionOptions::default(),
+        Arc::clone(&engines),
+        Duration::from_secs(30),
+        2,
+        &QueueController::new(),
+        |u| {
+            if let JobStatus::Completed { output_path, .. } = u.status {
+                preserved_outputs.push(output_path);
+            }
+        },
+    )
+    .await;
+    assert_eq!(
+        preserved_outputs,
+        vec![out_preserved.join("src/2026/notes/hello.html")]
+    );
+    assert!(preserved_outputs[0].is_file());
+
+    let out_flat = dir.path().join("out_flat");
+    let items_flat = vec![JobItem {
+        id: "f1".to_string(),
+        input_path: md_path,
+        target_format: Format::Html,
+        options: Some(ConversionOptions {
+            preserve_folder_structure: false,
+            ..ConversionOptions::default()
+        }),
+        relative_dir: Some(PathBuf::from("src/2026/notes")),
+    }];
+    let mut flat_outputs = Vec::new();
+    run_parallel_queue(
+        items_flat,
+        Some(out_flat.clone()),
+        ConversionOptions::default(),
+        engines,
+        Duration::from_secs(30),
+        2,
+        &QueueController::new(),
+        |u| {
+            if let JobStatus::Completed { output_path, .. } = u.status {
+                flat_outputs.push(output_path);
+            }
+        },
+    )
+    .await;
+    assert_eq!(flat_outputs, vec![out_flat.join("hello.html")]);
+    assert!(flat_outputs[0].is_file());
+}
+
+#[test]
+fn test_image_downscale_only_and_aspect_ratio() {
+    use image::DynamicImage;
+    use prizel_core::image_conv::downscale_image_if_needed;
+
+    let wide = DynamicImage::ImageRgba8(make_rgba_sample(400, 200));
+    let by_w = downscale_image_if_needed(wide.clone(), Some(200), None);
+    assert_eq!((by_w.width(), by_w.height()), (200, 100));
+
+    let by_both = downscale_image_if_needed(wide, Some(300), Some(100));
+    assert_eq!((by_both.width(), by_both.height()), (200, 100));
+
+    let small = DynamicImage::ImageRgba8(make_rgba_sample(100, 80));
+    let no_upscale = downscale_image_if_needed(small, Some(500), Some(500));
+    assert_eq!((no_upscale.width(), no_upscale.height()), (100, 80));
+}
+
+#[tokio::test]
+async fn test_same_format_jpg_png_strip_metadata_and_source_protection() {
+    let dir = TestDir::new();
+    let engines = EngineRegistry::native_only();
+
+    // 1. PNG -> PNG in same directory under Overwrite, Rename, and Skip
+    let png_path = dir.path().join("photo.png");
+    make_rgba_sample(200, 100)
+        .save_with_format(&png_path, ImageFormat::Png)
+        .unwrap();
+    let orig_png_bytes = fs::read(&png_path).unwrap();
+
+    let overwrite_res = convert_file(
+        &ConversionRequest {
+            input_path: png_path.clone(),
+            target_format: Format::Png,
+            output_dir: None,
+            options: ConversionOptions {
+                conflict_policy: ConflictPolicy::Overwrite,
+                image_max_width: Some(100),
+                strip_metadata: true,
+                ..ConversionOptions::default()
+            },
+        },
+        &engines,
+        Duration::from_secs(30),
+        CancellationToken::new(),
+    )
+    .await
+    .expect("PNG -> PNG overwrite");
+    assert_eq!(overwrite_res.output_path, dir.path().join("photo_processed.png"));
+    assert_eq!(fs::read(&png_path).unwrap(), orig_png_bytes);
+    let out_img = image::open(&overwrite_res.output_path).unwrap();
+    assert_eq!((out_img.width(), out_img.height()), (100, 50));
+
+    let rename_res = convert_file(
+        &ConversionRequest {
+            input_path: png_path.clone(),
+            target_format: Format::Png,
+            output_dir: None,
+            options: ConversionOptions {
+                conflict_policy: ConflictPolicy::Rename,
+                ..ConversionOptions::default()
+            },
+        },
+        &engines,
+        Duration::from_secs(30),
+        CancellationToken::new(),
+    )
+    .await
+    .expect("PNG -> PNG rename");
+    assert_eq!(rename_res.output_path, dir.path().join("photo_processed_1.png"));
+    assert_eq!(fs::read(&png_path).unwrap(), orig_png_bytes);
+
+    let skip_res = convert_file(
+        &ConversionRequest {
+            input_path: png_path.clone(),
+            target_format: Format::Png,
+            output_dir: None,
+            options: ConversionOptions {
+                conflict_policy: ConflictPolicy::Skip,
+                ..ConversionOptions::default()
+            },
+        },
+        &engines,
+        Duration::from_secs(30),
+        CancellationToken::new(),
+    )
+    .await;
+    assert!(matches!(skip_res, Err(PrizelError::FileAlreadyExists { .. })));
+    assert_eq!(fs::read(&png_path).unwrap(), orig_png_bytes);
+
+    // 2. JPG with injected EXIF APP1 segment -> JPG strips EXIF and preserves source
+    let raw_jpg = dir.path().join("exif_raw.jpg");
+    let rgb = image::DynamicImage::ImageRgba8(make_rgba_sample(120, 80)).to_rgb8();
+    rgb.save_with_format(&raw_jpg, ImageFormat::Jpeg).unwrap();
+    let raw_bytes = fs::read(&raw_jpg).unwrap();
+    assert_eq!(&raw_bytes[0..2], &[0xFF, 0xD8]);
+
+    let exif_payload = b"Exif\0\0GPS_TEST_SECRET";
+    let seg_len = (exif_payload.len() + 2) as u16;
+    let mut with_exif = Vec::with_capacity(raw_bytes.len() + 4 + exif_payload.len());
+    with_exif.extend_from_slice(&raw_bytes[0..2]);
+    with_exif.extend_from_slice(&[0xFF, 0xE1]);
+    with_exif.extend_from_slice(&seg_len.to_be_bytes());
+    with_exif.extend_from_slice(exif_payload);
+    with_exif.extend_from_slice(&raw_bytes[2..]);
+
+    let jpg_path = dir.path().join("camera.jpg");
+    fs::write(&jpg_path, &with_exif).unwrap();
+    assert!(with_exif.windows(6).any(|w| w == b"Exif\0\0"));
+
+    let jpg_res = convert_file(
+        &ConversionRequest {
+            input_path: jpg_path.clone(),
+            target_format: Format::Jpg,
+            output_dir: None,
+            options: ConversionOptions {
+                conflict_policy: ConflictPolicy::Overwrite,
+                strip_metadata: true,
+                jpeg_quality: 90,
+                ..ConversionOptions::default()
+            },
+        },
+        &engines,
+        Duration::from_secs(30),
+        CancellationToken::new(),
+    )
+    .await
+    .expect("JPG -> JPG strip metadata");
+    assert_eq!(jpg_res.output_path, dir.path().join("camera_processed.jpg"));
+    assert_eq!(fs::read(&jpg_path).unwrap(), with_exif);
+    let cleaned_bytes = fs::read(&jpg_res.output_path).unwrap();
+    assert!(!cleaned_bytes.windows(6).any(|w| w == b"Exif\0\0"));
+    assert!(!cleaned_bytes.windows(15).any(|w| w == b"GPS_TEST_SECRET"));
+
+    // 3. Disallowed same-format conversion (WebP -> WebP) still returns SameSourceAndTarget
+    let webp_path = dir.path().join("sample.webp");
+    make_rgba_sample(32, 32)
+        .save_with_format(&webp_path, ImageFormat::WebP)
+        .unwrap();
+    let webp_err = convert_file(
+        &ConversionRequest {
+            input_path: webp_path,
+            target_format: Format::Webp,
+            output_dir: None,
+            options: ConversionOptions::default(),
+        },
+        &engines,
+        Duration::from_secs(30),
+        CancellationToken::new(),
+    )
+    .await
+    .expect_err("WebP -> WebP reddedilmeli");
+    assert!(matches!(
+        webp_err.to_payload(),
+        ErrorPayload::SameSourceAndTarget { .. }
+    ));
+}
+
+#[cfg(feature = "external-tools")]
+#[tokio::test]
+async fn test_same_format_mp4_strip_metadata_and_source_protection() {
+    let engines = EngineRegistry::detect_all();
+    assert!(engines.is_available(EngineId::Ffmpeg), "FFmpeg kurulu olmalı");
+    assert!(engines.is_available(EngineId::Ffprobe), "ffprobe kurulu olmalı");
+
+    let dir = TestDir::new();
+    let src_mp4 = dir.path().join("clip.mp4");
+    let gen_status = std::process::Command::new(engines.path_of(EngineId::Ffmpeg).unwrap())
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=green:s=64x64:d=0.5",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-metadata",
+            "title=SecretTitle",
+        ])
+        .arg(&src_mp4)
+        .status()
+        .expect("sentetik MP4 üretilmeli");
+    assert!(gen_status.success());
+    let orig_bytes = fs::read(&src_mp4).unwrap();
+
+    let res = convert_file(
+        &ConversionRequest {
+            input_path: src_mp4.clone(),
+            target_format: Format::Mp4,
+            output_dir: None,
+            options: ConversionOptions {
+                conflict_policy: ConflictPolicy::Overwrite,
+                strip_metadata: true,
+                video_quality: VideoQuality::Fast,
+                ..ConversionOptions::default()
+            },
+        },
+        &engines,
+        Duration::from_secs(60),
+        CancellationToken::new(),
+    )
+    .await
+    .expect("MP4 -> MP4 strip metadata");
+
+    assert_eq!(res.output_path, dir.path().join("clip_processed.mp4"));
+    assert_eq!(fs::read(&src_mp4).unwrap(), orig_bytes);
+
+    let probe_src = std::process::Command::new(engines.path_of(EngineId::Ffprobe).unwrap())
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format_tags=title",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+        ])
+        .arg(&src_mp4)
+        .output()
+        .expect("ffprobe kaynak");
+    assert!(String::from_utf8_lossy(&probe_src.stdout).contains("SecretTitle"));
+
+    let probe_out = std::process::Command::new(engines.path_of(EngineId::Ffprobe).unwrap())
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format_tags=title",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+        ])
+        .arg(&res.output_path)
+        .output()
+        .expect("ffprobe çıktı");
+    assert!(!String::from_utf8_lossy(&probe_out.stdout).contains("SecretTitle"));
+}
+
+#[test]
+fn test_pdf_tools_rotate_all_range_cumulative_and_inherited() {
+    use prizel_core::pdf_tools::{pdf_page_rotations, rotate_pdf_pages_sync, PdfRotation};
+
+    let dir = TestDir::new();
+    let src_pdf = dir.path().join("two.pdf");
+    write_two_page_pdf(&src_pdf);
+    assert_eq!(pdf_page_rotations(&src_pdf).unwrap(), vec![0, 0]);
+
+    // Invalid rotation angle returns PdfInvalidRotation
+    let invalid_err = PdfRotation::from_degrees(45).expect_err("45 derece geçersiz");
+    assert!(matches!(
+        invalid_err.to_payload(),
+        ErrorPayload::PdfInvalidRotation { degrees: 45 }
+    ));
+
+    // Rotate all pages by 90°
+    let rot90 = dir.path().join("rot90.pdf");
+    let count = rotate_pdf_pages_sync(&src_pdf, PdfRotation::Cw90, None, &rot90).unwrap();
+    assert_eq!(count, 2);
+    assert_eq!(pdf_page_rotations(&rot90).unwrap(), vec![90, 90]);
+
+    // Rotate only page 2 (with duplicate "2, 2") by 180° -> should rotate once (90 + 180 = 270)
+    let rot_range = dir.path().join("rot_range.pdf");
+    let dup_pages = parse_page_ranges("2, 2", 2).unwrap();
+    let range_count =
+        rotate_pdf_pages_sync(&rot90, PdfRotation::Cw180, Some(&dup_pages), &rot_range).unwrap();
+    assert_eq!(range_count, 1);
+    assert_eq!(pdf_page_rotations(&rot_range).unwrap(), vec![90, 270]);
+
+    // Rotate page 2 by 270° -> wraps cleanly (270 + 270) % 360 = 180
+    let rot_wrap = dir.path().join("rot_wrap.pdf");
+    let wrap_count =
+        rotate_pdf_pages_sync(&rot_range, PdfRotation::Cw270, Some(&[2]), &rot_wrap).unwrap();
+    assert_eq!(wrap_count, 1);
+    assert_eq!(pdf_page_rotations(&rot_wrap).unwrap(), vec![90, 180]);
+
+    // Inherited /Rotate 90 on parent /Pages dictionary
+    let mut doc = lopdf::Document::load(&src_pdf).unwrap();
+    let first_page_id = *doc.get_pages().get(&1).unwrap();
+    let pages_id = doc
+        .get_object(first_page_id)
+        .unwrap()
+        .as_dict()
+        .unwrap()
+        .get(b"Parent")
+        .unwrap()
+        .as_reference()
+        .unwrap();
+    if let lopdf::Object::Dictionary(ref mut d) = doc.get_object_mut(pages_id).unwrap() {
+        d.set(b"Rotate".to_vec(), lopdf::Object::Integer(90));
+    }
+    let inherited_pdf = dir.path().join("inherited.pdf");
+    doc.save(&inherited_pdf).unwrap();
+    assert_eq!(pdf_page_rotations(&inherited_pdf).unwrap(), vec![90, 90]);
+
+    let inherited_rot = dir.path().join("inherited_rot.pdf");
+    rotate_pdf_pages_sync(&inherited_pdf, PdfRotation::Cw90, Some(&[1]), &inherited_rot).unwrap();
+    assert_eq!(pdf_page_rotations(&inherited_rot).unwrap(), vec![180, 90]);
+}
+
+#[test]
+fn test_parse_linux_os_release_distro_detection() {
+    use prizel_core::engines::{parse_linux_os_release, HostPlatform};
+
+    assert_eq!(
+        parse_linux_os_release("NAME=\"CachyOS\"\nID=cachyos\nID_LIKE=arch\n"),
+        HostPlatform::LinuxArch
+    );
+    assert_eq!(
+        parse_linux_os_release("ID=ubuntu\nID_LIKE=debian\n"),
+        HostPlatform::LinuxDebian
+    );
+    assert_eq!(
+        parse_linux_os_release("ID=\"fedora\"\nVERSION_ID=41\n"),
+        HostPlatform::LinuxFedora
+    );
+    assert_eq!(
+        parse_linux_os_release("ID=\"opensuse-tumbleweed\"\nID_LIKE=\"opensuse suse\"\n"),
+        HostPlatform::LinuxSuse
+    );
+    assert_eq!(
+        parse_linux_os_release("ID=customos\n"),
+        HostPlatform::LinuxOther
+    );
+}
+
+#[cfg(feature = "external-tools")]
+#[tokio::test]
+async fn test_video_downscale_and_mute_audio() {
+    let engines = EngineRegistry::detect_all();
+    assert!(engines.is_available(EngineId::Ffmpeg), "FFmpeg kurulu olmalı");
+    assert!(engines.is_available(EngineId::Ffprobe), "ffprobe kurulu olmalı");
+
+    let ffmpeg = engines.path_of(EngineId::Ffmpeg).unwrap();
+    let ffprobe = engines.path_of(EngineId::Ffprobe).unwrap();
+    let dir = TestDir::new();
+    let out_dir = dir.path().join("out");
+    fs::create_dir_all(&out_dir).unwrap();
+
+    // Generate 1280x720 MP4 with audio
+    let hd_mp4 = dir.path().join("hd.mp4");
+    let status = std::process::Command::new(ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=1280x720:d=0.6:r=15",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.6",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+        ])
+        .arg(&hd_mp4)
+        .status()
+        .expect("HD MP4 üretilmeli");
+    assert!(status.success());
+
+    // Downscale 720p -> 480p with mute_audio: true
+    let down_res = convert_file(
+        &ConversionRequest {
+            input_path: hd_mp4.clone(),
+            target_format: Format::Mp4,
+            output_dir: Some(out_dir.clone()),
+            options: ConversionOptions {
+                video_quality: VideoQuality::Fast,
+                video_resolution: VideoResolution::P480,
+                mute_audio: true,
+                ..ConversionOptions::default()
+            },
+        },
+        &engines,
+        Duration::from_secs(60),
+        CancellationToken::new(),
+    )
+    .await
+    .expect("720p -> 480p mute");
+
+    let v_dims = std::process::Command::new(ffprobe)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "csv=p=0:s=x",
+        ])
+        .arg(&down_res.output_path)
+        .output()
+        .expect("ffprobe video dims");
+    let dims_str = String::from_utf8_lossy(&v_dims.stdout).trim().to_string();
+    let (w_s, h_s) = dims_str.split_once('x').expect("WxH formatı");
+    let w: u32 = w_s.parse().unwrap();
+    let h: u32 = h_s.parse().unwrap();
+    assert_eq!(h, 480);
+    assert_eq!(w % 2, 0);
+
+    let a_streams = std::process::Command::new(ffprobe)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a",
+            "-show_entries",
+            "stream=index",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(&down_res.output_path)
+        .output()
+        .expect("ffprobe audio streams");
+    assert!(
+        String::from_utf8_lossy(&a_streams.stdout).trim().is_empty(),
+        "mute_audio sonrasında ses akışı olmamalı"
+    );
+
+    // Ensure 640x360 video is NOT upscaled when target is 1080p, and audio is kept when mute_audio: false
+    let small_mp4 = dir.path().join("small.mp4");
+    let status = std::process::Command::new(ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=640x360:d=0.5:r=15",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.5",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+        ])
+        .arg(&small_mp4)
+        .status()
+        .expect("small MP4 üretilmeli");
+    assert!(status.success());
+
+    let no_up = convert_file(
+        &ConversionRequest {
+            input_path: small_mp4,
+            target_format: Format::Mp4,
+            output_dir: Some(out_dir.clone()),
+            options: ConversionOptions {
+                video_quality: VideoQuality::Fast,
+                video_resolution: VideoResolution::P1080,
+                mute_audio: false,
+                ..ConversionOptions::default()
+            },
+        },
+        &engines,
+        Duration::from_secs(60),
+        CancellationToken::new(),
+    )
+    .await
+    .expect("360p -> 1080p no upscale");
+    let small_dims = std::process::Command::new(ffprobe)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "csv=p=0:s=x",
+        ])
+        .arg(&no_up.output_path)
+        .output()
+        .expect("ffprobe small dims");
+    assert_eq!(String::from_utf8_lossy(&small_dims.stdout).trim(), "640x360");
+
+    let kept_audio = std::process::Command::new(ffprobe)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a",
+            "-show_entries",
+            "stream=index",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(&no_up.output_path)
+        .output()
+        .expect("ffprobe kept audio");
+    assert!(!String::from_utf8_lossy(&kept_audio.stdout).trim().is_empty());
+
+    // Audio target (MP4 -> MP3) must still succeed even when mute_audio: true
+    let mp3_res = convert_file(
+        &ConversionRequest {
+            input_path: hd_mp4,
+            target_format: Format::Mp3,
+            output_dir: Some(out_dir),
+            options: ConversionOptions {
+                mute_audio: true,
+                ..ConversionOptions::default()
+            },
+        },
+        &engines,
+        Duration::from_secs(60),
+        CancellationToken::new(),
+    )
+    .await
+    .expect("MP4 -> MP3 must ignore mute_audio");
+    assert_eq!(detect_from_path(&mp3_res.output_path).unwrap(), Format::Mp3);
 }

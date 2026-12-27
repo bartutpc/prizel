@@ -11,7 +11,8 @@ Offline-first native desktop and CLI file converter built with **Rust**, **Tauri
 - **100% local & offline:** Files never leave your machine.
 - **56 formats across 9 categories** powered by **12 engines** (pure-Rust built-ins plus optional system tools).
 - **Bounded parallel queue:** Up to 8 concurrent jobs (LibreOffice and FFmpeg capped at 2 each) with per-job cancellation, real FFmpeg progress, and atomic conflict handling (`rename`, `overwrite`, `skip`).
-- **Built-in PDF tools:** Merge PDFs, extract page ranges, split every page into separate files, and combine images into a single PDF (pure Rust via `lopdf`).
+- **Built-in PDF tools:** Merge PDFs, extract page ranges, split every page into separate files, rotate pages (90°/180°/270°, all or range), and combine images into a single PDF (pure Rust via `lopdf`).
+- **Recursive folders & media controls:** Drop nested folders with structure preservation, downscale-only image resizing, metadata stripping, same-format JPG/PNG/MP4 processing (source-overwrite protected), video 1080p/720p/480p downscaling, and audio muting.
 - **5-language UI:** Turkish (`tr`), English (`en`), Spanish (`es`), German (`de`), and Simplified Chinese (`zh-CN`) with automatic locale detection.
 - **Desktop integration:** Single-instance window focusing, CLI file-argument queueing (`file://` URI & space-safe), and KDE Plasma 6 Dolphin right-click menu (*Convert with Prizel*).
 - **Conversion history & themes:** Persistent history (max 200 entries) with quick re-queue, size diff badges, image thumbnails, and Dark/Light/System themes.
@@ -66,7 +67,7 @@ Checksums for every release are provided in `SHA256SUMS.txt`.
 
 ```bash
 ./packaging/arch/build-pkg.sh
-sudo pacman -U ./packaging/arch/prizel-1.0.2-1-*.pkg.tar.zst
+sudo pacman -U ./packaging/arch/prizel-1.1.0-1-*.pkg.tar.zst
 ```
 
 All external conversion tools (`libreoffice-fresh`, `pandoc-cli`, `poppler`, `ffmpeg`, `librsvg`, `libheif`, `libavif`, `unrar`) are listed as `optdepends` — Prizel runs with its built-in Rust engines even if none of them are installed.
@@ -118,14 +119,15 @@ Legacy settings and history from `~/.config/com.morpho.app/` are migrated once a
 
 ### Öne Çıkanlar
 - **56 format / 9 kategori / 12 motor:** Belgeler, tablolar, sunumlar, görseller (SVG/HEIC/AVIF dahil), video, ses, veri (JSON/YAML/TOML/CSV/TSV/XML), altyazı ve arşiv (ZIP/TAR.GZ/TAR/7Z/RAR).
-- **Paralel kuyruk & PDF araçları:** Aynı anda 8 işe kadar paralel dönüştürme, tekil iptal, gerçek FFmpeg ilerleme çubuğu; PDF birleştirme, sayfa aralığı çıkarma, tek tek bölme ve görselleri tek PDF yapma.
+- **Paralel kuyruk & PDF araçları:** Aynı anda 8 işe kadar paralel dönüştürme, tekil iptal, gerçek FFmpeg ilerleme çubuğu; PDF birleştirme, sayfa aralığı çıkarma, tek tek bölme, kayıpsız döndürme (90°/180°/270°) ve görselleri tek PDF yapma.
+- **Klasör & medya işleme:** Rekürsif klasör bırakma (yapı koruma), sadece küçülten görsel boyutlandırma, metadata temizliği, aynı format JPG/PNG/MP4 işleme (kaynak korumalı), video 1080p/720p/480p düşürme ve ses kapatma.
 - **5 dil desteği:** Türkçe, İngilizce, İspanyolca, Almanca ve Basitleştirilmiş Çince (otomatik sistem dili algılama).
 - **KDE Plasma 6 / Dolphin entegrasyonu:** Dosyalara sağ tıklayıp **Prizel ile Dönüştür** seçerek tek veya çoklu dosyayı açık Prizel penceresinin kuyruğuna doğrudan ekleyebilirsin (Single-Instance).
 - **Otomatik geçiş:** Eski `com.morpho.app` ayarları ve geçmişi ilk açılışta silinmeden `~/.config/com.prizel.app/` altına bir kez kopyalanır.
 
 ### Kurulum ve Kullanım
 - **Windows (`.exe`), Debian/Ubuntu (`.deb`) ve `.AppImage`:** [GitHub Releases](https://github.com/bartutpc/prizel/releases) sayfasından indirebilirsin (`SHA256SUMS.txt` dahil).
-- **Arch/CachyOS paket:** `./packaging/arch/build-pkg.sh && sudo pacman -U ./packaging/arch/prizel-1.0.2-1-*.pkg.tar.zst`
+- **Arch/CachyOS paket:** `./packaging/arch/build-pkg.sh && sudo pacman -U ./packaging/arch/prizel-1.1.0-1-*.pkg.tar.zst`
 - **Sudo'suz kullanıcı kurulumu:** `cargo build --release -p prizel-desktop -p prizel-cli && ./packaging/linux/install-user-desktop.sh`
 - **CLI örnekleri:** `prizel engines`, `prizel formats`, `prizel convert dosya.png --to webp`
 

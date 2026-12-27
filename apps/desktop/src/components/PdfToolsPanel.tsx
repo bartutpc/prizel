@@ -13,6 +13,7 @@ import {
   Loader2,
   Play,
   RotateCcw,
+  RotateCw,
   Scissors,
   X,
 } from "lucide-react";
@@ -23,16 +24,19 @@ import {
   imagesToSinglePdf,
   inspectPdf,
   pdfMerge,
+  pdfRotate,
   pdfSplitAll,
   pdfSplitRange,
   pickImageFiles,
   pickOutputDir,
   pickPdfFiles,
+  type PdfRotationDegrees,
   type PdfToolResult,
 } from "../lib/tauri";
 
-type PdfMode = "merge" | "split" | "images";
+type PdfMode = "merge" | "split" | "rotate" | "images";
 type SplitMode = "range" | "all";
+type RotateScope = "all" | "range";
 
 const SUPPORTED_IMAGE_EXTS = new Set([
   "png",
@@ -105,6 +109,14 @@ export function PdfToolsPanel({
   const [splitRanges, setSplitRanges] = useState("1-2");
   const [splitOutDir, setSplitOutDir] = useState<string | null>(defaultOutputDir);
 
+  // Rotate state
+  const [rotateFile, setRotateFile] = useState<string | null>(null);
+  const [rotatePageCount, setRotatePageCount] = useState<number | null>(null);
+  const [rotateDegrees, setRotateDegrees] = useState<PdfRotationDegrees>(90);
+  const [rotateScope, setRotateScope] = useState<RotateScope>("all");
+  const [rotateRanges, setRotateRanges] = useState("1");
+  const [rotateOutDir, setRotateOutDir] = useState<string | null>(defaultOutputDir);
+
   // Images -> single PDF state
   const [imageFiles, setImageFiles] = useState<string[]>([]);
   const [imageThumbs, setImageThumbs] = useState<Record<string, string>>({});
@@ -171,6 +183,23 @@ export function PdfToolsPanel({
     [formatError, onNotify, t],
   );
 
+  const loadRotatePdf = useCallback(
+    async (path: string) => {
+      setRotateFile(path);
+      setRotatePageCount(null);
+      setResult(null);
+      try {
+        const pages = await inspectPdf(path);
+        if (!mountedRef.current) return;
+        setRotatePageCount(pages);
+        setRotateRanges(pages > 1 ? `1-${Math.min(2, pages)}` : "1");
+      } catch (err) {
+        onNotify("error", t("pdfTools.toastReadError"), formatError(err));
+      }
+    },
+    [formatError, onNotify, t],
+  );
+
   const handleDropPaths = useCallback(
     (paths: string[]) => {
       if (paths.length === 0) return;
@@ -195,6 +224,13 @@ export function PdfToolsPanel({
         } else {
           onNotify("warning", t("pdfTools.dropNonPdfWarning"));
         }
+      } else if (mode === "rotate") {
+        const pdf = paths.find((p) => p.toLowerCase().endsWith(".pdf"));
+        if (pdf) {
+          void loadRotatePdf(pdf);
+        } else {
+          onNotify("warning", t("pdfTools.dropNonPdfWarning"));
+        }
       } else {
         const imgs = paths.filter((p) => hasExtension(p, SUPPORTED_IMAGE_EXTS));
         const skipped = paths.length - imgs.length;
@@ -214,7 +250,7 @@ export function PdfToolsPanel({
         }
       }
     },
-    [loadSplitPdf, loadThumb, mode, onNotify, t],
+    [loadRotatePdf, loadSplitPdf, loadThumb, mode, onNotify, t],
   );
 
   useEffect(() => {
@@ -257,6 +293,15 @@ export function PdfToolsPanel({
     });
     if (picked.length === 0) return;
     await loadSplitPdf(picked[0]);
+  };
+
+  const handlePickRotatePdf = async () => {
+    const picked = await pickPdfFiles(false, {
+      title: t("dialogs.pickPdfSingleTitle"),
+      filterName: t("dialogs.filterPdf"),
+    });
+    if (picked.length === 0) return;
+    await loadRotatePdf(picked[0]);
   };
 
   const handleAddImages = async () => {
@@ -318,6 +363,32 @@ export function PdfToolsPanel({
     }
   };
 
+  const runRotate = async () => {
+    if (!rotateFile) return;
+    setBusy(true);
+    setResult(null);
+    try {
+      const res = await pdfRotate(
+        rotateFile,
+        rotateDegrees,
+        rotateScope === "range" ? rotateRanges : null,
+        rotateOutDir,
+      );
+      setResult(res);
+      onNotify(
+        "success",
+        t("pdfTools.toastRotated", {
+          count: res.page_count,
+          degrees: rotateDegrees,
+        }),
+      );
+    } catch (err) {
+      onNotify("error", t("pdfTools.toastRotateError"), formatError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const runImagesPdf = async () => {
     if (imageFiles.length === 0) return;
     const outDir = imagesOutDir ?? dirName(imageFiles[0]);
@@ -364,10 +435,11 @@ export function PdfToolsPanel({
       </div>
 
       {/* Mode Switcher */}
-      <div className="grid grid-cols-3 gap-2 rounded-xl border border-zinc-200/90 bg-white p-1.5 dark:border-zinc-800/80 dark:bg-[#111114]">
+      <div className="grid grid-cols-2 gap-2 rounded-xl border border-zinc-200/90 bg-white p-1.5 dark:border-zinc-800/80 dark:bg-[#111114] sm:grid-cols-4">
         {[
           { id: "merge" as PdfMode, label: t("pdfTools.modeMerge"), icon: FileStack },
           { id: "split" as PdfMode, label: t("pdfTools.modeSplit"), icon: Scissors },
+          { id: "rotate" as PdfMode, label: t("pdfTools.modeRotate"), icon: RotateCw },
           { id: "images" as PdfMode, label: t("pdfTools.modeImages"), icon: ImageIcon },
         ].map(({ id, label, icon: Icon }) => {
           const active = mode === id;
@@ -741,6 +813,218 @@ export function PdfToolsPanel({
                   ? t("pdfTools.splitActionRange")
                   : t("pdfTools.splitActionAll")}
               </span>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* ROTATE PANEL */}
+      {mode === "rotate" && (
+        <section
+          className={`flex flex-col gap-4 rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114] ${
+            !rotateFile ? "flex-1" : ""
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                {t("pdfTools.rotateSourceTitle")}
+              </h3>
+              <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                {rotateFile ? baseName(rotateFile) : t("pdfTools.rotateSourceEmpty")}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handlePickRotatePdf()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span>{t("pdfTools.pickPdf")}</span>
+            </button>
+          </div>
+
+          {!rotateFile ? (
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => void handlePickRotatePdf()}
+              onKeyDown={(e) => handleDropzoneKeyDown(e, () => void handlePickRotatePdf())}
+              className="flex min-h-[200px] flex-1 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-zinc-50/50 px-4 py-8 text-center transition hover:border-indigo-400/70 hover:bg-indigo-50/20 dark:border-zinc-800 dark:bg-zinc-950/40 dark:hover:border-indigo-500/40 dark:hover:bg-indigo-500/[0.04]"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+                <RotateCw className="h-5 w-5" />
+              </div>
+              <p className="mt-3 text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                {t("pdfTools.rotateEmptyTitle")}
+              </p>
+              <p className="mt-1 max-w-sm text-[11px] text-zinc-500 dark:text-zinc-400">
+                {t("pdfTools.rotateEmptyHint")}
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-950/60">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <FileText className="h-3.5 w-3.5 shrink-0 text-rose-500" />
+                <span
+                  title={rotateFile}
+                  className="truncate font-medium text-zinc-800 dark:text-zinc-200"
+                >
+                  {baseName(rotateFile)}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {rotatePageCount !== null && (
+                  <span className="rounded-full border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+                    {t("common.pageCount", { count: rotatePageCount })}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  title={t("fileList.removeTitle")}
+                  aria-label={t("fileList.removeTitle")}
+                  onClick={() => {
+                    setRotateFile(null);
+                    setRotatePageCount(null);
+                    setResult(null);
+                  }}
+                  className="rounded p-1 text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              {t("pdfTools.rotateAngleLabel")}
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { deg: 90 as PdfRotationDegrees, label: t("pdfTools.rotate90") },
+                  { deg: 180 as PdfRotationDegrees, label: t("pdfTools.rotate180") },
+                  { deg: 270 as PdfRotationDegrees, label: t("pdfTools.rotate270") },
+                ] as const
+              ).map(({ deg, label }) => {
+                const active = rotateDegrees === deg;
+                return (
+                  <button
+                    key={deg}
+                    type="button"
+                    onClick={() => setRotateDegrees(deg)}
+                    className={`rounded-lg border p-2.5 text-center text-xs font-medium transition ${
+                      active
+                        ? "border-indigo-500 bg-indigo-500/10 text-indigo-700 dark:border-indigo-400 dark:text-indigo-200"
+                        : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-300 dark:hover:border-zinc-700"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            {[
+              {
+                id: "all" as RotateScope,
+                label: t("pdfTools.rotateScopeAllTitle"),
+                desc: t("pdfTools.rotateScopeAllDesc"),
+              },
+              {
+                id: "range" as RotateScope,
+                label: t("pdfTools.rotateScopeRangeTitle"),
+                desc: t("pdfTools.rotateScopeRangeDesc"),
+              },
+            ].map((opt) => {
+              const active = rotateScope === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setRotateScope(opt.id)}
+                  className={`rounded-lg border p-2.5 text-left transition ${
+                    active
+                      ? "border-indigo-500 bg-indigo-500/10 dark:border-indigo-400"
+                      : "border-zinc-200 bg-zinc-50 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950/60 dark:hover:border-zinc-700"
+                  }`}
+                >
+                  <p className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                    {opt.label}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {opt.desc}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          {rotateScope === "range" && (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                {t("pdfTools.splitRangeLabel")}
+              </label>
+              <input
+                type="text"
+                value={rotateRanges}
+                onChange={(e) => setRotateRanges(e.target.value)}
+                placeholder={t("pdfTools.splitRangePlaceholder")}
+                className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 font-mono text-xs text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              {t("pdfTools.outputDir")}
+            </label>
+            <div className="flex items-center gap-2">
+              <span className="flex-1 truncate rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
+                {rotateOutDir ?? t("pdfTools.splitSameDir")}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  void pickOutputDir(t("dialogs.pickOutputDirTitle")).then((d) => {
+                    if (d) setRotateOutDir(d);
+                  });
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              >
+                <Folder className="h-3.5 w-3.5" />
+                <span>{t("common.choose")}</span>
+              </button>
+              {rotateOutDir && (
+                <button
+                  type="button"
+                  onClick={() => setRotateOutDir(null)}
+                  title={t("common.returnToSourceDir")}
+                  aria-label={t("common.returnToSourceDir")}
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={busy || !rotateFile || (rotateScope === "range" && !rotateRanges.trim())}
+              onClick={() => void runRotate()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-500"
+            >
+              {busy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RotateCw className="h-3.5 w-3.5" />
+              )}
+              <span>{t("pdfTools.rotateAction", { degrees: rotateDegrees })}</span>
             </button>
           </div>
         </section>
