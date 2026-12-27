@@ -6,6 +6,7 @@ import { DropZone } from "./components/DropZone";
 import { FileList, type QueueRow } from "./components/FileList";
 import { FormatCatalogModal } from "./components/FormatCatalogModal";
 import { HistoryPanel } from "./components/HistoryPanel";
+import { MissingEngineBanner } from "./components/MissingEngineBanner";
 import { PdfToolsPanel } from "./components/PdfToolsPanel";
 import { QueueProgressBar } from "./components/QueueProgressBar";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -18,23 +19,29 @@ import {
 import { useI18n } from "./i18n";
 import {
   cancelAll,
+  cancelEngineInstall,
   cancelJob,
   cleanupTemp,
   clearHistory,
   expandPaths,
   getConfig,
   getConfigPath,
+  getEngineInstallPlan,
   getEngines,
   getHistory,
   getHostPlatform,
   getImageThumbnail,
   inspectFiles,
   inspectPaths,
+  installEngines,
+  onEngineInstallProgress,
+  onEnginesUpdated,
   onExternalFilesOpened,
   onHistoryUpdated,
   onJobUpdated,
   onNativeFileDrop,
   onQueueFinished,
+  openExternalUrl,
   pickFiles,
   pickInputFolders,
   pickOutputDir,
@@ -45,8 +52,12 @@ import {
   saveConfig,
   startQueue,
   takeInitialFiles,
+  uninstallManagedEngine,
   type AppConfig,
+  type EngineId,
   type EngineInfo,
+  type EngineInstallPlanItem,
+  type EngineInstallProgress,
   type Format,
   type FormatCategory,
   type HistoryEntry,
@@ -107,6 +118,11 @@ export default function App() {
   const [savedNotice, setSavedNotice] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
+  const [installPlan, setInstallPlan] = useState<EngineInstallPlanItem[]>([]);
+  const [installingEngines, setInstallingEngines] = useState(false);
+  const [installProgress, setInstallProgress] = useState<EngineInstallProgress | null>(
+    null,
+  );
   const [hostPlatform, setHostPlatform] = useState<HostPlatform>("linux_other");
   const [refreshingEngines, setRefreshingEngines] = useState(false);
   const [rows, setRows] = useState<QueueRow[]>([]);
@@ -259,7 +275,6 @@ export default function App() {
           for (const row of unique) {
             if (
               row.category === "image" &&
-              row.sourceFormat !== "svg" &&
               row.sourceFormat !== "heic" &&
               row.sourceFormat !== "avif"
             ) {
@@ -280,6 +295,48 @@ export default function App() {
 
   const addPathsRef = useRef(addPaths);
   addPathsRef.current = addPaths;
+
+  const syncAfterEngineChange = useCallback(async (fresh: EngineInfo[]) => {
+    if (mountedRef.current) {
+      setEngines(fresh);
+    }
+    try {
+      const plan = await getEngineInstallPlan();
+      if (mountedRef.current) {
+        setInstallPlan(plan);
+      }
+    } catch {
+      // Ignore if running in non-desktop context
+    }
+    const currentRows = rowsRef.current;
+    if (currentRows.length > 0 && !queueRunningRef.current) {
+      try {
+        const inspected = await inspectFiles(currentRows.map((r) => r.path));
+        if (!mountedRef.current) return;
+        setRows((prev) =>
+          prev.map((row) => {
+            const match = inspected.find((f) => f.path === row.path);
+            if (!match || !match.format) return row;
+            const stillValid = match.targets.some(
+              (opt) => opt.format === row.targetFormat && opt.available,
+            );
+            return {
+              ...row,
+              targets: match.targets,
+              targetFormat: stillValid
+                ? row.targetFormat
+                : pickDefaultTarget(match.targets),
+            };
+          }),
+        );
+      } catch {
+        // Leave existing rows unchanged if re-inspection fails
+      }
+    }
+  }, []);
+
+  const syncEnginesRef = useRef(syncAfterEngineChange);
+  syncEnginesRef.current = syncAfterEngineChange;
 
   const runRows = useCallback(
     async (targetRows: QueueRow[]) => {
@@ -411,6 +468,28 @@ export default function App() {
 
     void getEngines().then((list) => {
       if (active) setEngines(list);
+    });
+
+    void getEngineInstallPlan()
+      .then((plan) => {
+        if (active) setInstallPlan(plan);
+      })
+      .catch(() => {
+        // Ignore on non-desktop targets
+      });
+
+    void onEngineInstallProgress((progress) => {
+      if (active) setInstallProgress(progress);
+    }).then((unlisten) => {
+      if (active) cleanups.push(unlisten);
+      else unlisten();
+    });
+
+    void onEnginesUpdated((list) => {
+      if (active) void syncEnginesRef.current(list);
+    }).then((unlisten) => {
+      if (active) cleanups.push(unlisten);
+      else unlisten();
     });
 
     void getHostPlatform()
@@ -647,31 +726,67 @@ export default function App() {
     setRefreshingEngines(true);
     try {
       const fresh = await refreshEngines();
-      setEngines(fresh);
-      if (rows.length > 0 && !queueRunning) {
-        const inspected = await inspectFiles(rows.map((r) => r.path));
-        setRows((prev) =>
-          prev.map((row) => {
-            const match = inspected.find((f) => f.path === row.path);
-            if (!match || !match.format) return row;
-            const stillValid = match.targets.some(
-              (t) => t.format === row.targetFormat && t.available,
-            );
-            return {
-              ...row,
-              targets: match.targets,
-              targetFormat: stillValid
-                ? row.targetFormat
-                : pickDefaultTarget(match.targets),
-            };
-          }),
-        );
-      }
+      await syncAfterEngineChange(fresh);
       pushToast("info", t("toasts.enginesRefreshed"));
     } finally {
       setRefreshingEngines(false);
     }
   };
+
+  const handleInstallEngines = useCallback(
+    async (engineIds: EngineId[]) => {
+      if (engineIds.length === 0 || installingEngines) return;
+      setInstallingEngines(true);
+      setInstallProgress(null);
+      try {
+        const fresh = await installEngines(engineIds);
+        await syncAfterEngineChange(fresh);
+        pushToast("success", t("toasts.enginesInstalled"));
+      } catch (err) {
+        const detail =
+          typeof err === "object" && err !== null && "detail" in err
+            ? String((err as { detail: unknown }).detail)
+            : String(err);
+        if (detail === "cancelled") {
+          pushToast("info", t("toasts.engineInstallCancelled"));
+        } else {
+          pushToast("error", t("toasts.engineInstallError"), detail);
+        }
+      } finally {
+        if (mountedRef.current) {
+          setInstallingEngines(false);
+          setInstallProgress(null);
+        }
+      }
+    },
+    [installingEngines, pushToast, syncAfterEngineChange, t],
+  );
+
+  const handleCancelEngineInstall = useCallback(() => {
+    void cancelEngineInstall();
+  }, []);
+
+  const handleUninstallManagedEngine = useCallback(
+    async (engineId: EngineId) => {
+      try {
+        const fresh = await uninstallManagedEngine(engineId);
+        await syncAfterEngineChange(fresh);
+        pushToast("info", t("toasts.engineUninstalled"));
+      } catch (err) {
+        pushToast("error", t("toasts.engineUninstallError"), formatError(err));
+      }
+    },
+    [formatError, pushToast, syncAfterEngineChange, t],
+  );
+
+  const handleOpenUrl = useCallback(
+    (url: string) => {
+      void openExternalUrl(url).catch((err) => {
+        pushToast("error", t("toasts.engineInstallError"), String(err));
+      });
+    },
+    [pushToast, t],
+  );
 
   const handleApplyCategoryTarget = (category: FormatCategory, target: Format) => {
     let updated = 0;
@@ -870,7 +985,6 @@ export default function App() {
           setRows((prev) => [...prev, nextRow]);
           if (
             nextRow.category === "image" &&
-            nextRow.sourceFormat !== "svg" &&
             nextRow.sourceFormat !== "heic" &&
             nextRow.sourceFormat !== "avif"
           ) {
@@ -934,6 +1048,17 @@ export default function App() {
                   rows={rows}
                   queueRunning={queueRunning}
                   onApplyCategory={handleApplyCategoryTarget}
+                />
+
+                <MissingEngineBanner
+                  rows={rows}
+                  installPlan={installPlan}
+                  installing={installingEngines}
+                  progress={installProgress}
+                  onInstall={(ids) => void handleInstallEngines(ids)}
+                  onCancelInstall={handleCancelEngineInstall}
+                  onOpenUrl={handleOpenUrl}
+                  onOpenSettings={() => setActiveTab("settings")}
                 />
 
                 <FileList
@@ -1094,12 +1219,19 @@ export default function App() {
                 config={config}
                 configPath={configPath}
                 engines={engines}
+                installPlan={installPlan}
+                installingEngines={installingEngines}
+                installProgress={installProgress}
                 hostPlatform={hostPlatform}
                 refreshingEngines={refreshingEngines}
                 savedNotice={savedNotice}
                 onUpdate={(patch) => void handleUpdateConfig(patch)}
                 onPickDefaultOutputDir={() => void handlePickDefaultOutputDir()}
                 onRefreshEngines={() => void handleRefreshEngines()}
+                onInstallEngines={(ids) => void handleInstallEngines(ids)}
+                onCancelEngineInstall={handleCancelEngineInstall}
+                onUninstallManagedEngine={(id) => void handleUninstallManagedEngine(id)}
+                onOpenUrl={handleOpenUrl}
                 onCleanupTemp={handleCleanupTemp}
                 onResetDefaults={() => void handleResetDefaults()}
               />

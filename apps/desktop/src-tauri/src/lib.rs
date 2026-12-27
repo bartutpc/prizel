@@ -1,6 +1,11 @@
+#[cfg(desktop)]
+mod engine_installer;
+
 use prizel_core::config::{AppConfig, ConfigStore};
 use prizel_core::converter::{inspect_file, ConversionOptions, InspectedFile};
-use prizel_core::engines::{detect_host_platform, EngineInfo, EngineRegistry, HostPlatform};
+use prizel_core::engines::{
+    detect_host_platform, EngineId, EngineInfo, EngineRegistry, HostPlatform,
+};
 use prizel_core::error::ErrorPayload;
 use prizel_core::format::{clean_file_stem, detect_from_path, Format};
 use prizel_core::history::{HistoryEntry, HistoryStore};
@@ -23,13 +28,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
+use tokio_util::sync::CancellationToken;
 
 struct AppState {
     engines: Mutex<EngineRegistry>,
+    managed_engines_dir: Option<PathBuf>,
     config_store: ConfigStore,
     config: Mutex<AppConfig>,
     history_store: Arc<Mutex<HistoryStore>>,
     active_queue: Arc<Mutex<Option<QueueController>>>,
+    active_engine_install: Arc<Mutex<Option<CancellationToken>>>,
     pending_files: Mutex<Vec<String>>,
     frontend_ready: AtomicBool,
 }
@@ -57,11 +65,131 @@ fn get_host_platform() -> HostPlatform {
 
 #[tauri::command]
 fn refresh_engines(state: State<'_, AppState>) -> Vec<EngineInfo> {
-    let fresh = EngineRegistry::detect_all();
+    let fresh = EngineRegistry::detect_all_with_managed_dir(state.managed_engines_dir.as_deref());
     let list = fresh.list().to_vec();
     let mut guard = state.engines.lock().expect("engines lock");
     *guard = fresh;
     list
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn get_engine_install_plan(
+    state: State<'_, AppState>,
+) -> Vec<engine_installer::EngineInstallPlanItem> {
+    let platform = detect_host_platform();
+    let guard = state.engines.lock().expect("engines lock");
+    engine_installer::build_install_plan(platform, &guard)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn install_engines(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    engine_ids: Vec<EngineId>,
+) -> Result<Vec<EngineInfo>, ErrorPayload> {
+    let managed_dir = state
+        .managed_engines_dir
+        .clone()
+        .or_else(prizel_core::engines::managed_engines_dir)
+        .ok_or_else(|| ErrorPayload::InvalidInput {
+            detail: "Yönetilen motor klasörü belirlenemedi.".to_string(),
+        })?;
+
+    let cancel = {
+        let mut active = state
+            .active_engine_install
+            .lock()
+            .expect("active_engine_install lock");
+        if active.is_some() {
+            return Err(ErrorPayload::InvalidInput {
+                detail: "Zaten devam eden bir motor kurulumu var.".to_string(),
+            });
+        }
+        let token = CancellationToken::new();
+        *active = Some(token.clone());
+        token
+    };
+
+    let registry_snapshot = state.engines.lock().expect("engines lock").clone();
+    let platform = detect_host_platform();
+    let app_for_progress = app.clone();
+    let active_install = Arc::clone(&state.active_engine_install);
+
+    let install_result = engine_installer::install_engines(
+        platform,
+        &managed_dir,
+        &engine_ids,
+        &registry_snapshot,
+        &cancel,
+        move |progress| {
+            let _ = app_for_progress.emit("engine:install-progress", &progress);
+        },
+    )
+    .await;
+
+    if let Ok(mut active) = active_install.lock() {
+        *active = None;
+    }
+
+    let fresh = EngineRegistry::detect_all_with_managed_dir(Some(&managed_dir));
+    let list = fresh.list().to_vec();
+    {
+        let mut guard = state.engines.lock().expect("engines lock");
+        *guard = fresh;
+    }
+    let _ = app.emit("engines:updated", &list);
+
+    match install_result {
+        Ok(()) => Ok(list),
+        Err(err) => Err(ErrorPayload::InvalidInput { detail: err }),
+    }
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn cancel_engine_install(state: State<'_, AppState>) {
+    if let Ok(active) = state.active_engine_install.lock() {
+        if let Some(token) = active.as_ref() {
+            token.cancel();
+        }
+    }
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn uninstall_managed_engine(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    engine_id: EngineId,
+) -> Result<Vec<EngineInfo>, ErrorPayload> {
+    let managed_dir = state
+        .managed_engines_dir
+        .clone()
+        .or_else(prizel_core::engines::managed_engines_dir)
+        .ok_or_else(|| ErrorPayload::InvalidInput {
+            detail: "Yönetilen motor klasörü belirlenemedi.".to_string(),
+        })?;
+
+    let dir_for_remove = managed_dir.clone();
+    tokio::task::spawn_blocking(move || {
+        engine_installer::uninstall_managed_pack(&dir_for_remove, engine_id)
+    })
+    .await
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })?
+    .map_err(|detail| ErrorPayload::InvalidInput { detail })?;
+
+    let fresh = EngineRegistry::detect_all_with_managed_dir(Some(&managed_dir));
+    let list = fresh.list().to_vec();
+    {
+        let mut guard = state.engines.lock().expect("engines lock");
+        *guard = fresh;
+    }
+    let _ = app.emit("engines:updated", &list);
+    Ok(list)
 }
 
 #[tauri::command]
@@ -606,37 +734,56 @@ pub fn run() {
         }
     }));
 
-    builder
+    macro_rules! build_invoke_handler {
+        ($($extra:path),* $(,)?) => {
+            tauri::generate_handler![
+                get_engines,
+                get_host_platform,
+                refresh_engines,
+                get_config,
+                save_config,
+                reset_config,
+                get_config_path,
+                get_history,
+                remove_history_item,
+                clear_history,
+                cleanup_temp,
+                get_image_thumbnail,
+                inspect_pdf,
+                pdf_merge,
+                pdf_split_range,
+                pdf_split_all,
+                pdf_rotate,
+                images_to_single_pdf,
+                inspect_files,
+                expand_paths,
+                inspect_paths,
+                start_queue,
+                cancel_job,
+                cancel_all,
+                reveal_file,
+                take_initial_files,
+                $($extra,)*
+            ]
+        };
+    }
+
+    let builder = builder
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![
-            get_engines,
-            get_host_platform,
-            refresh_engines,
-            get_config,
-            save_config,
-            reset_config,
-            get_config_path,
-            get_history,
-            remove_history_item,
-            clear_history,
-            cleanup_temp,
-            get_image_thumbnail,
-            inspect_pdf,
-            pdf_merge,
-            pdf_split_range,
-            pdf_split_all,
-            pdf_rotate,
-            images_to_single_pdf,
-            inspect_files,
-            expand_paths,
-            inspect_paths,
-            start_queue,
-            cancel_job,
-            cancel_all,
-            reveal_file,
-            take_initial_files,
-        ])
+        .plugin(tauri_plugin_opener::init());
+
+    #[cfg(desktop)]
+    let builder = builder.invoke_handler(build_invoke_handler!(
+        get_engine_install_plan,
+        install_engines,
+        cancel_engine_install,
+        uninstall_managed_engine,
+    ));
+
+    #[cfg(not(desktop))]
+    let builder = builder.invoke_handler(build_invoke_handler!());
+
+    builder
         .setup(move |app| {
             let config_dir = app
                 .path()
@@ -649,13 +796,23 @@ pub fn run() {
             let config_store = ConfigStore::new(config_dir.clone());
             let config = config_store.load();
             let history_store = Arc::new(Mutex::new(HistoryStore::new(config_dir)));
+            let managed_engines_dir = app
+                .path()
+                .app_local_data_dir()
+                .ok()
+                .map(|d| d.join("engines"))
+                .or_else(prizel_core::engines::managed_engines_dir);
+            let engines =
+                EngineRegistry::detect_all_with_managed_dir(managed_engines_dir.as_deref());
 
             app.manage(AppState {
-                engines: Mutex::new(EngineRegistry::detect_all()),
+                engines: Mutex::new(engines),
+                managed_engines_dir,
                 config_store,
                 config: Mutex::new(config),
                 history_store,
                 active_queue: Arc::new(Mutex::new(None)),
+                active_engine_install: Arc::new(Mutex::new(None)),
                 pending_files: Mutex::new(initial_files),
                 frontend_ready: AtomicBool::new(false),
             });

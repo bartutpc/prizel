@@ -259,17 +259,13 @@ export function FileList({
         const showDpi =
           (row.sourceFormat === "pdf" &&
             (row.targetFormat === "png" || row.targetFormat === "jpg")) ||
-          (row.sourceFormat === "svg" &&
-            (row.targetFormat === "png" ||
-              row.targetFormat === "jpg" ||
-              row.targetFormat === "webp"));
+          row.sourceFormat === "svg";
         const showBitrate = isLossyAudioFormat(row.targetFormat);
         const showVideoQuality = isEncodedVideoFormat(row.targetFormat);
         const showResize =
           row.category === "image" &&
           row.targetFormat !== null &&
-          IMAGE_RESIZE_TARGETS.has(row.targetFormat) &&
-          !(row.sourceFormat === "svg" && row.targetFormat === "pdf");
+          IMAGE_RESIZE_TARGETS.has(row.targetFormat);
         const showStripMetadata =
           (row.category === "image" ||
             row.category === "video" ||
@@ -277,8 +273,7 @@ export function FileList({
           row.targetFormat !== null &&
           row.targetFormat !== "srt" &&
           row.targetFormat !== "vtt" &&
-          row.targetFormat !== "ass" &&
-          !(row.sourceFormat === "svg" && row.targetFormat === "pdf");
+          row.targetFormat !== "ass";
 
         const effectiveMaxW =
           row.imageMaxWidthOverride !== undefined
@@ -335,7 +330,6 @@ export function FileList({
         const RowIcon = iconMeta.icon;
         const hasNativePreview =
           row.category === "image" &&
-          row.sourceFormat !== "svg" &&
           row.sourceFormat !== "heic" &&
           row.sourceFormat !== "avif";
         const thumbUrl = hasNativePreview ? thumbnails[row.path] : undefined;

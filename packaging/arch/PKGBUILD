@@ -1,6 +1,6 @@
 # Maintainer: Prizel Contributors
 pkgname=prizel
-pkgver=1.1.0
+pkgver=1.2.0
 pkgrel=1
 pkgdesc='Offline-first native desktop and CLI file converter (56 formats)'
 arch=('x86_64' 'aarch64')
@@ -24,7 +24,6 @@ optdepends=(
   'pandoc-cli: EPUB e-book conversions'
   'poppler: PDF text extraction (pdftotext) and PDF page rendering (pdftoppm)'
   'ffmpeg: Video, audio, GIF, and ASS subtitle conversions'
-  'librsvg: SVG rasterization (rsvg-convert)'
   'libheif: HEIC/HEIF image decoding (heif-convert)'
   'libavif: AVIF image encoding and decoding (avifenc/avifdec)'
   'unrar: RAR archive extraction'

@@ -12,7 +12,11 @@ use std::path::{Path, PathBuf};
 
 /// Generates a compact PNG data URL thumbnail preserving transparency and EXIF orientation.
 pub fn generate_thumbnail_data_url(path: &Path, max_dim: u32) -> Result<String, PrizelError> {
-    let img = load_image_with_exif(path)?;
+    let img = if crate::format::detect_from_path(path).ok() == Some(Format::Svg) {
+        render_svg_to_image(path, 96)?
+    } else {
+        load_image_with_exif(path)?
+    };
     let size = max_dim.clamp(16, 256);
     let thumb = img.thumbnail(size, size);
     let mut buf = Vec::new();
@@ -110,6 +114,77 @@ pub fn downscale_image_if_needed(
     img.resize(target_w, target_h, FilterType::Lanczos3)
 }
 
+/// Renders an SVG file into an RGBA `DynamicImage` using pure-Rust `resvg`.
+pub fn render_svg_to_image(input: &Path, dpi: u16) -> Result<DynamicImage, PrizelError> {
+    let engine = EngineId::NativeRust.display_name().to_string();
+    let bytes = std::fs::read(input).map_err(|source| PrizelError::Io {
+        path: input.display().to_string(),
+        source,
+    })?;
+
+    let clamped_dpi = dpi.clamp(72, 600);
+    let mut opt = resvg::usvg::Options {
+        resources_dir: input.parent().map(Path::to_path_buf),
+        dpi: f32::from(clamped_dpi),
+        ..Default::default()
+    };
+    opt.fontdb_mut().load_system_fonts();
+
+    let tree = resvg::usvg::Tree::from_data(&bytes, &opt).map_err(|err| {
+        PrizelError::ConversionFailed {
+            engine: engine.clone(),
+            detail: format!("SVG ayrıştırılamadı: {err}"),
+        }
+    })?;
+
+    let size = tree.size();
+    let mut scale = f32::from(clamped_dpi) / 96.0;
+    let raw_w = size.width() * scale;
+    let raw_h = size.height() * scale;
+    let max_dim = raw_w.max(raw_h);
+    if max_dim > 16384.0 {
+        scale *= 16384.0 / max_dim;
+    }
+
+    let width = (size.width() * scale).round().clamp(1.0, 16384.0) as u32;
+    let height = (size.height() * scale).round().clamp(1.0, 16384.0) as u32;
+
+    let mut pixmap =
+        resvg::tiny_skia::Pixmap::new(width, height).ok_or_else(|| PrizelError::ConversionFailed {
+            engine: engine.clone(),
+            detail: format!("SVG için bellek ayrılamadı ({width}×{height})"),
+        })?;
+
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+
+    let mut rgba = image::RgbaImage::new(width, height);
+    for (src, dst) in pixmap.pixels().iter().zip(rgba.pixels_mut()) {
+        let c = src.demultiply();
+        *dst = image::Rgba([c.red(), c.green(), c.blue(), c.alpha()]);
+    }
+
+    Ok(DynamicImage::ImageRgba8(rgba))
+}
+
+pub fn convert_svg_sync(
+    input: &Path,
+    target: Format,
+    staged_out: &Path,
+    dpi: u16,
+    opts: ImageProcessOptions,
+) -> Result<(), PrizelError> {
+    let img = render_svg_to_image(input, dpi)?;
+    if target == Format::Pdf {
+        write_dynamic_images_as_pdf_with_options(vec![img], staged_out, opts)?;
+        return Ok(());
+    }
+    encode_dynamic_image_sync(img, target, staged_out, opts)
+}
+
 pub fn convert_image_sync(
     input: &Path,
     target: Format,
@@ -121,11 +196,17 @@ pub fn convert_image_sync(
         return Ok(());
     }
 
-    let img = downscale_image_if_needed(
-        load_image_with_exif(input)?,
-        opts.max_width,
-        opts.max_height,
-    );
+    let img = load_image_with_exif(input)?;
+    encode_dynamic_image_sync(img, target, staged_out, opts)
+}
+
+fn encode_dynamic_image_sync(
+    img: DynamicImage,
+    target: Format,
+    staged_out: &Path,
+    opts: ImageProcessOptions,
+) -> Result<(), PrizelError> {
+    let img = downscale_image_if_needed(img, opts.max_width, opts.max_height);
     let quality = opts.jpeg_quality.clamp(1, 100);
     let engine = EngineId::NativeRust.display_name().to_string();
 
@@ -234,23 +315,37 @@ pub fn write_images_as_pdf_with_options(
         ));
     }
 
+    let mut images = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        images.push(load_image_with_exif(input)?);
+    }
+    write_dynamic_images_as_pdf_with_options(images, output_path, opts)
+}
+
+fn write_dynamic_images_as_pdf_with_options(
+    images: Vec<DynamicImage>,
+    output_path: &Path,
+    opts: ImageProcessOptions,
+) -> Result<usize, PrizelError> {
+    if images.is_empty() {
+        return Err(PrizelError::InvalidInput(
+            "PDF oluşturmak için en az 1 görsel seçilmelidir".to_string(),
+        ));
+    }
+
     let engine = EngineId::NativeRust.display_name().to_string();
     let quality = opts.jpeg_quality.clamp(1, 100);
 
-    let mut pages_data: Vec<(u32, u32, f64, f64, Vec<u8>)> = Vec::with_capacity(inputs.len());
-    for input in inputs {
-        let img = downscale_image_if_needed(
-            load_image_with_exif(input)?,
-            opts.max_width,
-            opts.max_height,
-        );
+    let mut pages_data: Vec<(u32, u32, f64, f64, Vec<u8>)> = Vec::with_capacity(images.len());
+    for raw_img in images {
+        let img = downscale_image_if_needed(raw_img, opts.max_width, opts.max_height);
         let rgb = flatten_on_white(&img);
         let width = rgb.width();
         let height = rgb.height();
         if width == 0 || height == 0 {
             return Err(PrizelError::ConversionFailed {
                 engine,
-                detail: format!("Görsel boyutları sıfır olamaz: {}", input.display()),
+                detail: "Görsel boyutları sıfır olamaz".to_string(),
             });
         }
 

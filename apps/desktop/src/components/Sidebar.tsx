@@ -78,14 +78,9 @@ export function Sidebar({
             <polygon points="136,256 256,408 256,224" fill="#67e8f9" fillOpacity="0.92" />
             <polygon points="376,256 256,408 256,224" fill="#e9d5ff" fillOpacity="0.92" />
           </svg>
-          <div className="flex items-baseline gap-2">
-            <span className="text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-              Prizel
-            </span>
-            <span className="font-mono text-[10px] font-medium text-zinc-400 dark:text-zinc-500">
-              v1.1.0
-            </span>
-          </div>
+          <span className="text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+            Prizel
+          </span>
         </div>
 
         <nav className="flex flex-1 flex-col gap-1">
@@ -190,7 +185,6 @@ export function Sidebar({
           <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Prizel
           </span>
-          <span className="font-mono text-[10px] text-zinc-400">v1.1.0</span>
         </div>
         <button
           type="button"

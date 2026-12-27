@@ -1,13 +1,19 @@
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
+  Download,
+  ExternalLink,
   Folder,
   Globe,
+  Loader2,
   Monitor,
   Moon,
   RefreshCw,
   RotateCcw,
   ShieldOff,
+  Square,
   Sun,
   Terminal,
   Trash2,
@@ -29,25 +35,40 @@ import {
 import type {
   AppConfig,
   ConflictPolicy,
+  EngineId,
   EngineInfo,
+  EngineInstallPlanItem,
+  EngineInstallProgress,
   HostPlatform,
   MultiPagePdfMode,
   ThemeMode,
   VideoQuality,
   VideoResolution,
 } from "../lib/tauri";
+import {
+  formatSizeMb,
+  packDisplayLabel,
+  stageDisplayLabel,
+} from "./MissingEngineBanner";
 import { Select } from "./Select";
 
 interface SettingsPanelProps {
   config: AppConfig;
   configPath: string;
   engines: EngineInfo[];
+  installPlan: EngineInstallPlanItem[];
+  installingEngines: boolean;
+  installProgress: EngineInstallProgress | null;
   hostPlatform: HostPlatform;
   refreshingEngines: boolean;
   savedNotice: boolean;
   onUpdate: (patch: Partial<AppConfig>) => void;
   onPickDefaultOutputDir: () => void;
   onRefreshEngines: () => void;
+  onInstallEngines: (engineIds: EngineId[]) => void;
+  onCancelEngineInstall: () => void;
+  onUninstallManagedEngine: (engineId: EngineId) => void;
+  onOpenUrl: (url: string) => void;
   onCleanupTemp: () => Promise<number>;
   onResetDefaults: () => void;
 }
@@ -115,18 +136,27 @@ export function SettingsPanel({
   config,
   configPath,
   engines,
+  installPlan,
+  installingEngines,
+  installProgress,
   hostPlatform,
   refreshingEngines,
   savedNotice,
   onUpdate,
   onPickDefaultOutputDir,
   onRefreshEngines,
+  onInstallEngines,
+  onCancelEngineInstall,
+  onUninstallManagedEngine,
+  onOpenUrl,
   onCleanupTemp,
   onResetDefaults,
 }: SettingsPanelProps) {
   const { t, systemLocale, getEngineName, formatPercent } = useI18n();
   const [cleanupCount, setCleanupCount] = useState<number | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmUninstallId, setConfirmUninstallId] = useState<EngineId | null>(null);
+  const [showTerminalGuide, setShowTerminalGuide] = useState(false);
   const [guidePlatform, setGuidePlatform] = useState<HostPlatform>(hostPlatform);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -148,12 +178,62 @@ export function SettingsPanel({
   }, [confirmReset]);
 
   useEffect(() => {
+    if (!confirmUninstallId) return;
+    const timer = window.setTimeout(() => setConfirmUninstallId(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmUninstallId]);
+
+  useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
     };
   }, []);
+
+  const planByEngineId = useMemo(() => {
+    const map = new Map<EngineId, EngineInstallPlanItem>();
+    for (const item of installPlan) {
+      for (const id of item.engine_ids) {
+        map.set(id, item);
+      }
+    }
+    return map;
+  }, [installPlan]);
+
+  const missingAutoPacks = useMemo(
+    () => installPlan.filter((item) => !item.available && item.can_auto_install),
+    [installPlan],
+  );
+  const missingRecommendedPacks = useMemo(
+    () => missingAutoPacks.filter((item) => item.recommended),
+    [missingAutoPacks],
+  );
+  const recommendedEngineIds = useMemo(
+    () => missingRecommendedPacks.flatMap((item) => item.engine_ids),
+    [missingRecommendedPacks],
+  );
+  const allMissingEngineIds = useMemo(
+    () => missingAutoPacks.flatMap((item) => item.engine_ids),
+    [missingAutoPacks],
+  );
+  const recommendedSizeHint = useMemo(
+    () =>
+      formatSizeMb(
+        missingRecommendedPacks.reduce((s, p) => s + (p.estimated_bytes ?? 0), 0),
+      ),
+    [missingRecommendedPacks],
+  );
+  const allMissingSizeHint = useMemo(
+    () =>
+      formatSizeMb(
+        missingAutoPacks.reduce((s, p) => s + (p.estimated_bytes ?? 0), 0),
+      ),
+    [missingAutoPacks],
+  );
+
+  const appVersion =
+    engines.find((e) => e.id === "native_rust")?.version ?? "1.2.0";
 
   const missingEngines = useMemo(
     () => engines.filter((e) => !e.available && e.id !== "native_rust"),
@@ -756,17 +836,116 @@ export function SettingsPanel({
           </button>
         </div>
 
+        {installingEngines && (
+          <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/[0.06] p-3 dark:border-indigo-400/30 dark:bg-indigo-500/10">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-indigo-600 dark:text-indigo-400" />
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                    {installProgress
+                      ? `${packDisplayLabel(installProgress.pack_id, t)} — ${stageDisplayLabel(installProgress.stage, t)}`
+                      : t("settings.installStageStarting")}
+                  </p>
+                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                    {installProgress && installProgress.total_packs > 1
+                      ? t("settings.installProgressCount", {
+                          current: installProgress.current_index,
+                          total: installProgress.total_packs,
+                        })
+                      : ""}
+                    {installProgress &&
+                    installProgress.downloaded_bytes > 0 &&
+                    installProgress.total_bytes &&
+                    installProgress.total_bytes > 0
+                      ? `${installProgress.total_packs > 1 ? " · " : ""}${(installProgress.downloaded_bytes / (1024 * 1024)).toFixed(1)} / ${(installProgress.total_bytes / (1024 * 1024)).toFixed(1)} MB`
+                      : ""}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onCancelEngineInstall}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-red-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-red-500"
+              >
+                <Square className="h-3 w-3 fill-current" />
+                <span>{t("common.cancel")}</span>
+              </button>
+            </div>
+            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-indigo-200/70 dark:bg-indigo-950/70">
+              {installProgress?.progress !== null &&
+              installProgress?.progress !== undefined ? (
+                <div
+                  style={{ width: `${Math.max(2, installProgress.progress)}%` }}
+                  className="h-full rounded-full bg-indigo-600 transition-all duration-150 dark:bg-indigo-400"
+                />
+              ) : (
+                <div className="animate-prizel-indeterminate h-full w-2/5 rounded-full bg-indigo-600 dark:bg-indigo-400" />
+              )}
+            </div>
+          </div>
+        )}
+
+        {!installingEngines && missingAutoPacks.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-500/25 bg-indigo-500/[0.05] p-3 dark:border-indigo-400/25 dark:bg-indigo-500/[0.08]">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                {t("settings.autoInstallTitle")}
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-600 dark:text-zinc-400">
+                {t("settings.autoInstallDesc", { count: missingEngines.length })}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {missingRecommendedPacks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onInstallEngines(recommendedEngineIds)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>
+                    {t("settings.installRecommendedBtn")}
+                    {recommendedSizeHint ? ` (${recommendedSizeHint})` : ""}
+                  </span>
+                </button>
+              )}
+              {missingAutoPacks.length > missingRecommendedPacks.length && (
+                <button
+                  type="button"
+                  onClick={() => onInstallEngines(allMissingEngineIds)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    missingRecommendedPacks.length === 0
+                      ? "bg-indigo-600 text-white hover:bg-indigo-500"
+                      : "border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>
+                    {t("settings.installAllMissingBtn")}
+                    {allMissingSizeHint ? ` (${allMissingSizeHint})` : ""}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <ul className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
           {engines.map((engine) => {
-            const installCmd = !engine.available
-              ? getEngineInstallCommand(engine.id, guidePlatform)
-              : null;
+            const installCmd =
+              showTerminalGuide && !engine.available
+                ? getEngineInstallCommand(engine.id, guidePlatform)
+                : null;
             const rowCopyKey = `engine-${engine.id}`;
+            const planItem = planByEngineId.get(engine.id);
+            const sizeHint = formatSizeMb(planItem?.estimated_bytes);
+            const confirmingUninstall = confirmUninstallId === engine.id;
             return (
               <li key={engine.id} className="px-3 py-2 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`h-2 w-2 rounded-full ${
                           engine.available
@@ -782,6 +961,11 @@ export function SettingsPanel({
                           ? t("settings.engineActive")
                           : t("settings.engineMissing")}
                       </span>
+                      {engine.available && engine.managed && (
+                        <span className="rounded-full border border-indigo-500/25 bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:text-indigo-300">
+                          {t("settings.engineManagedBadge")}
+                        </span>
+                      )}
                     </div>
                     {engine.path && (
                       <p className="mt-0.5 truncate pl-4 font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
@@ -789,9 +973,74 @@ export function SettingsPanel({
                       </p>
                     )}
                   </div>
-                  <span className="max-w-[260px] truncate text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {engine.version ?? "-"}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {engine.version && (
+                      <span className="max-w-[180px] truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                        {engine.version}
+                      </span>
+                    )}
+                    {!engine.available && planItem?.can_auto_install && (
+                      <button
+                        type="button"
+                        disabled={installingEngines}
+                        onClick={() => onInstallEngines([engine.id])}
+                        className="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-1 text-[11px] font-medium text-indigo-700 transition hover:bg-indigo-500/20 disabled:opacity-50 dark:text-indigo-300"
+                      >
+                        <Download className="h-3 w-3 shrink-0" />
+                        <span>
+                          {t("settings.installOneBtn")}
+                          {sizeHint ? ` (${sizeHint})` : ""}
+                        </span>
+                      </button>
+                    )}
+                    {!engine.available &&
+                      !planItem?.can_auto_install &&
+                      planItem?.download_url && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenUrl(planItem.download_url!)}
+                          className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                        >
+                          <ExternalLink className="h-3 w-3 shrink-0" />
+                          <span>{t("settings.openDownloadPage")}</span>
+                        </button>
+                      )}
+                    {engine.available &&
+                      engine.managed &&
+                      (confirmingUninstall ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={installingEngines}
+                            onClick={() => {
+                              setConfirmUninstallId(null);
+                              onUninstallManagedEngine(engine.id);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2 py-1 text-[11px] font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3 w-3 shrink-0" />
+                            <span>{t("settings.uninstallConfirm")}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmUninstallId(null)}
+                            className="rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-[11px] text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                          >
+                            {t("common.cancel")}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={installingEngines}
+                          onClick={() => setConfirmUninstallId(engine.id)}
+                          className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-transparent px-2 py-1 text-[11px] font-medium text-zinc-600 transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-600 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:text-red-300"
+                        >
+                          <Trash2 className="h-3 w-3 shrink-0" />
+                          <span>{t("settings.uninstallBtn")}</span>
+                        </button>
+                      ))}
+                  </div>
                 </div>
                 {installCmd && (
                   <div className="mt-1.5 flex items-center gap-2 pl-4">
@@ -823,62 +1072,84 @@ export function SettingsPanel({
         </ul>
 
         {missingEngines.length > 0 && combinedInstallCmd && (
-          <div className="space-y-2.5 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Terminal className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                <div>
-                  <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                    {t("settings.installGuideTitle")}
-                  </p>
-                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
-                    {t("settings.installGuideDesc", {
-                      count: missingEngines.length,
-                    })}
-                  </p>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setShowTerminalGuide((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-500 transition hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+            >
+              <Terminal className="h-3.5 w-3.5" />
+              <span>
+                {showTerminalGuide
+                  ? t("settings.hideTerminalGuide")
+                  : t("settings.showTerminalGuide")}
+              </span>
+              {showTerminalGuide ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            {showTerminalGuide && (
+              <div className="space-y-2.5 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Terminal className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <div>
+                      <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        {t("settings.installGuideTitle")}
+                      </p>
+                      <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                        {t("settings.installGuideDesc", {
+                          count: missingEngines.length,
+                        })}
+                      </p>
+                    </div>
+                  </div>
+                  <Select<HostPlatform>
+                    value={guidePlatform}
+                    onChange={setGuidePlatform}
+                    options={PLATFORM_ORDER.map((p) => ({
+                      value: p,
+                      label: t(PLATFORM_LABEL_KEYS[p]),
+                    }))}
+                  />
                 </div>
-              </div>
-              <Select<HostPlatform>
-                value={guidePlatform}
-                onChange={setGuidePlatform}
-                options={PLATFORM_ORDER.map((p) => ({
-                  value: p,
-                  label: t(PLATFORM_LABEL_KEYS[p]),
-                }))}
-              />
-            </div>
 
-            <div>
-              <p className="mb-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                {t("settings.installGuideAllCmd")}
-              </p>
-              <div className="flex items-center gap-2">
-                <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-zinc-800 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200">
-                  {combinedInstallCmd}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => handleCopyCommand("combined", combinedInstallCmd)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
-                >
-                  {copiedKey === "combined" ? (
-                    <>
-                      <Check className="h-3 w-3 text-emerald-500" />
-                      <span>{t("settings.copied")}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3 w-3" />
-                      <span>{t("settings.copyCommand")}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
+                <div>
+                  <p className="mb-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                    {t("settings.installGuideAllCmd")}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-zinc-800 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200">
+                      {combinedInstallCmd}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyCommand("combined", combinedInstallCmd)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                    >
+                      {copiedKey === "combined" ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-500" />
+                          <span>{t("settings.copied")}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          <span>{t("settings.copyCommand")}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
 
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-              {t("settings.installGuideRescanHint")}
-            </p>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {t("settings.installGuideRescanHint")}
+                </p>
+              </div>
+            )}
           </div>
         )}
 
@@ -933,9 +1204,26 @@ export function SettingsPanel({
             </button>
           )}
         </div>
+      </section>
+
+      {/* About */}
+      <section className="rounded-xl border border-zinc-200/90 bg-white p-4 dark:border-zinc-800/80 dark:bg-[#111114]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              {t("settings.aboutTitle")}
+            </h3>
+            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+              {t("settings.aboutDesc")}
+            </p>
+          </div>
+          <span className="rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 font-mono text-xs font-medium text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-300">
+            Prizel v{appVersion}
+          </span>
+        </div>
 
         {configPath && (
-          <p className="truncate pt-1 font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
+          <p className="mt-3 truncate border-t border-zinc-100 pt-2.5 font-mono text-[10px] text-zinc-400 dark:border-zinc-800/70 dark:text-zinc-500">
             {t("settings.configFileLabel", { path: configPath })}
           </p>
         )}

@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -108,6 +108,84 @@ impl EngineId {
     }
 }
 
+/// Returns Prizel's managed engines directory where one-click downloaded engines live.
+pub fn managed_engines_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var_os("LOCALAPPDATA")
+            .filter(|v| !v.is_empty())
+            .map(|d| PathBuf::from(d).join(crate::branding::APP_ID).join("engines"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .map(|d| {
+                PathBuf::from(d)
+                    .join("Library/Application Support")
+                    .join(crate::branding::APP_ID)
+                    .join("engines")
+            })
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::env::var_os("XDG_DATA_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .filter(|v| !v.is_empty())
+                    .map(|h| PathBuf::from(h).join(".local/share"))
+            })
+            .map(|base| base.join(crate::branding::APP_ID).join("engines"))
+    }
+    #[cfg(not(any(target_os = "windows", unix)))]
+    {
+        None
+    }
+}
+
+/// Expands `%VAR%` Windows environment variable tokens using `lookup`.
+/// Unknown variables are left intact.
+pub fn expand_windows_env_vars<F>(input: &str, lookup: F) -> String
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.char_indices().peekable();
+    while let Some((idx, ch)) = chars.next() {
+        if ch == '%' {
+            let mut end = None;
+            for (next_idx, next_ch) in chars.clone() {
+                if next_ch == '%' {
+                    end = Some(next_idx);
+                    break;
+                }
+            }
+            if let Some(close_idx) = end {
+                let name = &input[idx + 1..close_idx];
+                if !name.is_empty() {
+                    if let Some(val) = lookup(name) {
+                        out.push_str(&val);
+                    } else {
+                        out.push_str(&input[idx..=close_idx]);
+                    }
+                } else {
+                    out.push_str(&input[idx..=close_idx]);
+                }
+                for (c_idx, _) in chars.by_ref() {
+                    if c_idx == close_idx {
+                        break;
+                    }
+                }
+                continue;
+            }
+        }
+        out.push(ch);
+    }
+    out
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EngineInfo {
     pub id: EngineId,
@@ -115,6 +193,8 @@ pub struct EngineInfo {
     pub available: bool,
     pub version: Option<String>,
     pub path: Option<PathBuf>,
+    #[serde(default)]
+    pub managed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -124,6 +204,10 @@ pub struct EngineRegistry {
 
 impl EngineRegistry {
     pub fn detect_all() -> Self {
+        Self::detect_all_with_managed_dir(managed_engines_dir().as_deref())
+    }
+
+    pub fn detect_all_with_managed_dir(managed_dir: Option<&Path>) -> Self {
         let engines = vec![
             EngineInfo {
                 id: EngineId::NativeRust,
@@ -131,18 +215,18 @@ impl EngineRegistry {
                 available: true,
                 version: Some(crate::branding::APP_VERSION.to_string()),
                 path: None,
+                managed: false,
             },
-            detect_libreoffice(),
-            detect_pandoc(),
-            detect_pdftotext(),
-            detect_pdftoppm(),
-            detect_ffmpeg(),
-            detect_ffprobe(),
-            detect_rsvg_convert(),
-            detect_heif_convert(),
-            detect_avifdec(),
-            detect_avifenc(),
-            detect_unrar(),
+            detect_libreoffice(managed_dir),
+            detect_pandoc(managed_dir),
+            detect_pdftotext(managed_dir),
+            detect_pdftoppm(managed_dir),
+            detect_ffmpeg(managed_dir),
+            detect_ffprobe(managed_dir),
+            detect_heif_convert(managed_dir),
+            detect_avifdec(managed_dir),
+            detect_avifenc(managed_dir),
+            detect_unrar(managed_dir),
         ];
 
         Self { engines }
@@ -157,6 +241,7 @@ impl EngineRegistry {
                     available: true,
                     version: Some(crate::branding::APP_VERSION.to_string()),
                     path: None,
+                    managed: false,
                 },
                 unavailable(EngineId::LibreOffice),
                 unavailable(EngineId::Pandoc),
@@ -164,7 +249,6 @@ impl EngineRegistry {
                 unavailable(EngineId::PdfToPpm),
                 unavailable(EngineId::Ffmpeg),
                 unavailable(EngineId::Ffprobe),
-                unavailable(EngineId::RsvgConvert),
                 unavailable(EngineId::HeifConvert),
                 unavailable(EngineId::AvifDec),
                 unavailable(EngineId::AvifEnc),
@@ -199,7 +283,161 @@ fn unavailable(id: EngineId) -> EngineInfo {
         available: false,
         version: None,
         path: None,
+        managed: false,
     }
+}
+
+#[cfg(feature = "external-tools")]
+fn managed_subdirs(id: EngineId) -> &'static [&'static str] {
+    match id {
+        EngineId::Ffmpeg | EngineId::Ffprobe => &["ffmpeg"],
+        EngineId::PdfToPpm | EngineId::PdfToText => &["poppler"],
+        EngineId::Pandoc => &["pandoc"],
+        EngineId::AvifDec | EngineId::AvifEnc => &["libavif"],
+        EngineId::HeifConvert => &["libheif"],
+        EngineId::LibreOffice => &["libreoffice"],
+        EngineId::Unrar => &["unrar"],
+        _ => &[],
+    }
+}
+
+#[cfg(feature = "external-tools")]
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+#[cfg(feature = "external-tools")]
+fn matches_bin_name(file_name: &str, bin_names: &[&str]) -> bool {
+    #[cfg(windows)]
+    {
+        bin_names.iter().any(|b| file_name.eq_ignore_ascii_case(b))
+    }
+    #[cfg(not(windows))]
+    {
+        bin_names.contains(&file_name)
+    }
+}
+
+#[cfg(feature = "external-tools")]
+fn search_dir_for_bin(dir: &Path, bin_names: &[&str], depth: usize) -> Option<PathBuf> {
+    if depth > 4 {
+        return None;
+    }
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
+        return None;
+    };
+    let mut entries: Vec<PathBuf> = read_dir.flatten().map(|e| e.path()).collect();
+    entries.sort();
+
+    let mut subdirs = Vec::new();
+    for entry in entries {
+        let Ok(file_type) = std::fs::symlink_metadata(&entry).map(|m| m.file_type()) else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_file() {
+            if let Some(name) = entry.file_name().and_then(|n| n.to_str()) {
+                if matches_bin_name(name, bin_names) && is_executable_file(&entry) {
+                    return Some(entry);
+                }
+            }
+        } else if file_type.is_dir() {
+            subdirs.push(entry);
+        }
+    }
+
+    for sub in subdirs {
+        if let Some(found) = search_dir_for_bin(&sub, bin_names, depth + 1) {
+            return Some(found);
+        }
+    }
+
+    None
+}
+
+#[cfg(feature = "external-tools")]
+fn find_in_managed_dir(
+    managed_dir: &Path,
+    subdirs: &[&str],
+    bin_names: &[&str],
+) -> Option<PathBuf> {
+    for sub in subdirs {
+        let root = managed_dir.join(sub);
+        if root.is_dir() {
+            if let Some(found) = search_dir_for_bin(&root, bin_names, 0) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(all(feature = "external-tools", windows))]
+fn read_windows_live_path_dirs() -> Vec<PathBuf> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
+    let mut dirs = Vec::new();
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+
+    let sources = [
+        (
+            &hklm,
+            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+        ),
+        (&hkcu, "Environment"),
+    ];
+
+    for (root, subkey) in sources {
+        if let Ok(key) = root.open_subkey(subkey) {
+            if let Ok(raw_path) = key.get_value::<String, _>("Path") {
+                let expanded =
+                    expand_windows_env_vars(&raw_path, |name| std::env::var(name).ok());
+                for segment in expanded.split(';') {
+                    let trimmed = segment.trim().trim_matches('"');
+                    if !trimmed.is_empty() {
+                        dirs.push(PathBuf::from(trimmed));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        dirs.push(PathBuf::from(local_app_data).join(r"Microsoft\WinGet\Links"));
+    }
+
+    dirs
+}
+
+#[cfg(all(feature = "external-tools", windows))]
+fn find_in_windows_live_path(bin_names: &[&str]) -> Option<PathBuf> {
+    for dir in read_windows_live_path_dirs() {
+        for name in bin_names {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(all(feature = "external-tools", windows))]
@@ -228,136 +466,226 @@ fn find_windows_program(rel_paths: &[&str]) -> Option<PathBuf> {
 }
 
 #[cfg(feature = "external-tools")]
-fn detect_libreoffice() -> EngineInfo {
-    let bin = which::which("soffice")
-        .or_else(|_| which::which("libreoffice"))
-        .ok();
+fn resolve_external_bin(
+    id: EngineId,
+    managed_dir: Option<&Path>,
+    which_names: &[&str],
+    win_bin_names: &[&str],
+    extra_win_rel_paths: &[&str],
+) -> (Option<PathBuf>, bool) {
+    if let Some(dir) = managed_dir {
+        let candidates = if cfg!(windows) {
+            win_bin_names
+        } else {
+            which_names
+        };
+        if let Some(path) = find_in_managed_dir(dir, managed_subdirs(id), candidates) {
+            return (Some(path), true);
+        }
+    }
+
+    for name in which_names {
+        if let Ok(path) = which::which(name) {
+            return (Some(path), false);
+        }
+    }
+
     #[cfg(windows)]
-    let bin = bin.or_else(|| find_windows_program(&[r"LibreOffice\program\soffice.exe"]));
-    detect_external(EngineId::LibreOffice, bin, &["--version"])
+    {
+        if let Some(path) = find_in_windows_live_path(win_bin_names) {
+            return (Some(path), false);
+        }
+        if !extra_win_rel_paths.is_empty() {
+            if let Some(path) = find_windows_program(extra_win_rel_paths) {
+                return (Some(path), false);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (win_bin_names, extra_win_rel_paths);
+    }
+
+    (None, false)
+}
+
+#[cfg(feature = "external-tools")]
+fn detect_libreoffice(managed_dir: Option<&Path>) -> EngineInfo {
+    let (bin, managed) = resolve_external_bin(
+        EngineId::LibreOffice,
+        managed_dir,
+        &["soffice", "libreoffice"],
+        &["soffice.exe", "libreoffice.exe"],
+        &[r"LibreOffice\program\soffice.exe"],
+    );
+    detect_external(EngineId::LibreOffice, bin, managed, &["--version"])
 }
 
 #[cfg(not(feature = "external-tools"))]
-fn detect_libreoffice() -> EngineInfo {
+fn detect_libreoffice(_managed_dir: Option<&Path>) -> EngineInfo {
     unavailable(EngineId::LibreOffice)
 }
 
 #[cfg(feature = "external-tools")]
-fn detect_pandoc() -> EngineInfo {
-    let bin = which::which("pandoc").ok();
-    #[cfg(windows)]
-    let bin = bin.or_else(|| find_windows_program(&[r"Pandoc\pandoc.exe"]));
-    detect_external(EngineId::Pandoc, bin, &["--version"])
+fn detect_pandoc(managed_dir: Option<&Path>) -> EngineInfo {
+    let (bin, managed) = resolve_external_bin(
+        EngineId::Pandoc,
+        managed_dir,
+        &["pandoc"],
+        &["pandoc.exe"],
+        &[r"Pandoc\pandoc.exe"],
+    );
+    detect_external(EngineId::Pandoc, bin, managed, &["--version"])
 }
 
 #[cfg(not(feature = "external-tools"))]
-fn detect_pandoc() -> EngineInfo {
+fn detect_pandoc(_managed_dir: Option<&Path>) -> EngineInfo {
     unavailable(EngineId::Pandoc)
 }
 
 #[cfg(feature = "external-tools")]
-fn detect_pdftotext() -> EngineInfo {
-    let bin = which::which("pdftotext").ok();
-    detect_external(EngineId::PdfToText, bin, &["-v"])
+fn detect_pdftotext(managed_dir: Option<&Path>) -> EngineInfo {
+    let (bin, managed) = resolve_external_bin(
+        EngineId::PdfToText,
+        managed_dir,
+        &["pdftotext"],
+        &["pdftotext.exe"],
+        &[],
+    );
+    detect_external(EngineId::PdfToText, bin, managed, &["-v"])
 }
 
 #[cfg(not(feature = "external-tools"))]
-fn detect_pdftotext() -> EngineInfo {
+fn detect_pdftotext(_managed_dir: Option<&Path>) -> EngineInfo {
     unavailable(EngineId::PdfToText)
 }
 
 #[cfg(feature = "external-tools")]
-fn detect_pdftoppm() -> EngineInfo {
-    let bin = which::which("pdftoppm").ok();
-    detect_external(EngineId::PdfToPpm, bin, &["-v"])
+fn detect_pdftoppm(managed_dir: Option<&Path>) -> EngineInfo {
+    let (bin, managed) = resolve_external_bin(
+        EngineId::PdfToPpm,
+        managed_dir,
+        &["pdftoppm"],
+        &["pdftoppm.exe"],
+        &[],
+    );
+    detect_external(EngineId::PdfToPpm, bin, managed, &["-v"])
 }
 
 #[cfg(not(feature = "external-tools"))]
-fn detect_pdftoppm() -> EngineInfo {
+fn detect_pdftoppm(_managed_dir: Option<&Path>) -> EngineInfo {
     unavailable(EngineId::PdfToPpm)
 }
 
 #[cfg(feature = "external-tools")]
-fn detect_ffmpeg() -> EngineInfo {
-    let bin = which::which("ffmpeg").ok();
-    detect_external(EngineId::Ffmpeg, bin, &["-version"])
+fn detect_ffmpeg(managed_dir: Option<&Path>) -> EngineInfo {
+    let (bin, managed) = resolve_external_bin(
+        EngineId::Ffmpeg,
+        managed_dir,
+        &["ffmpeg"],
+        &["ffmpeg.exe"],
+        &[],
+    );
+    detect_external(EngineId::Ffmpeg, bin, managed, &["-version"])
 }
 
 #[cfg(not(feature = "external-tools"))]
-fn detect_ffmpeg() -> EngineInfo {
+fn detect_ffmpeg(_managed_dir: Option<&Path>) -> EngineInfo {
     unavailable(EngineId::Ffmpeg)
 }
 
 #[cfg(feature = "external-tools")]
-fn detect_ffprobe() -> EngineInfo {
-    let bin = which::which("ffprobe").ok();
-    detect_external(EngineId::Ffprobe, bin, &["-version"])
+fn detect_ffprobe(managed_dir: Option<&Path>) -> EngineInfo {
+    let (bin, managed) = resolve_external_bin(
+        EngineId::Ffprobe,
+        managed_dir,
+        &["ffprobe"],
+        &["ffprobe.exe"],
+        &[],
+    );
+    detect_external(EngineId::Ffprobe, bin, managed, &["-version"])
 }
 
 #[cfg(not(feature = "external-tools"))]
-fn detect_ffprobe() -> EngineInfo {
+fn detect_ffprobe(_managed_dir: Option<&Path>) -> EngineInfo {
     unavailable(EngineId::Ffprobe)
 }
 
 #[cfg(feature = "external-tools")]
-fn detect_rsvg_convert() -> EngineInfo {
-    let bin = which::which("rsvg-convert").ok();
-    detect_external(EngineId::RsvgConvert, bin, &["--version"])
+fn detect_heif_convert(managed_dir: Option<&Path>) -> EngineInfo {
+    let (bin, managed) = resolve_external_bin(
+        EngineId::HeifConvert,
+        managed_dir,
+        &["heif-convert"],
+        &["heif-convert.exe"],
+        &[],
+    );
+    detect_external(EngineId::HeifConvert, bin, managed, &["--version"])
 }
 
 #[cfg(not(feature = "external-tools"))]
-fn detect_rsvg_convert() -> EngineInfo {
-    unavailable(EngineId::RsvgConvert)
-}
-
-#[cfg(feature = "external-tools")]
-fn detect_heif_convert() -> EngineInfo {
-    let bin = which::which("heif-convert").ok();
-    detect_external(EngineId::HeifConvert, bin, &["--version"])
-}
-
-#[cfg(not(feature = "external-tools"))]
-fn detect_heif_convert() -> EngineInfo {
+fn detect_heif_convert(_managed_dir: Option<&Path>) -> EngineInfo {
     unavailable(EngineId::HeifConvert)
 }
 
 #[cfg(feature = "external-tools")]
-fn detect_avifdec() -> EngineInfo {
-    let bin = which::which("avifdec").ok();
-    detect_external(EngineId::AvifDec, bin, &["--version"])
+fn detect_avifdec(managed_dir: Option<&Path>) -> EngineInfo {
+    let (bin, managed) = resolve_external_bin(
+        EngineId::AvifDec,
+        managed_dir,
+        &["avifdec"],
+        &["avifdec.exe"],
+        &[],
+    );
+    detect_external(EngineId::AvifDec, bin, managed, &["--version"])
 }
 
 #[cfg(not(feature = "external-tools"))]
-fn detect_avifdec() -> EngineInfo {
+fn detect_avifdec(_managed_dir: Option<&Path>) -> EngineInfo {
     unavailable(EngineId::AvifDec)
 }
 
 #[cfg(feature = "external-tools")]
-fn detect_avifenc() -> EngineInfo {
-    let bin = which::which("avifenc").ok();
-    detect_external(EngineId::AvifEnc, bin, &["--version"])
+fn detect_avifenc(managed_dir: Option<&Path>) -> EngineInfo {
+    let (bin, managed) = resolve_external_bin(
+        EngineId::AvifEnc,
+        managed_dir,
+        &["avifenc"],
+        &["avifenc.exe"],
+        &[],
+    );
+    detect_external(EngineId::AvifEnc, bin, managed, &["--version"])
 }
 
 #[cfg(not(feature = "external-tools"))]
-fn detect_avifenc() -> EngineInfo {
+fn detect_avifenc(_managed_dir: Option<&Path>) -> EngineInfo {
     unavailable(EngineId::AvifEnc)
 }
 
 #[cfg(feature = "external-tools")]
-fn detect_unrar() -> EngineInfo {
-    let bin = which::which("unrar").ok();
-    #[cfg(windows)]
-    let bin = bin.or_else(|| find_windows_program(&[r"WinRAR\UnRAR.exe"]));
-    detect_external(EngineId::Unrar, bin, &[])
+fn detect_unrar(managed_dir: Option<&Path>) -> EngineInfo {
+    let (bin, managed) = resolve_external_bin(
+        EngineId::Unrar,
+        managed_dir,
+        &["unrar"],
+        &["UnRAR.exe", "unrar.exe"],
+        &[r"WinRAR\UnRAR.exe"],
+    );
+    detect_external(EngineId::Unrar, bin, managed, &[])
 }
 
 #[cfg(not(feature = "external-tools"))]
-fn detect_unrar() -> EngineInfo {
+fn detect_unrar(_managed_dir: Option<&Path>) -> EngineInfo {
     unavailable(EngineId::Unrar)
 }
 
 #[cfg(feature = "external-tools")]
-fn detect_external(id: EngineId, bin: Option<PathBuf>, args: &[&str]) -> EngineInfo {
+fn detect_external(
+    id: EngineId,
+    bin: Option<PathBuf>,
+    managed: bool,
+    args: &[&str],
+) -> EngineInfo {
     let Some(path) = bin else {
         return unavailable(id);
     };
@@ -369,6 +697,7 @@ fn detect_external(id: EngineId, bin: Option<PathBuf>, args: &[&str]) -> EngineI
         available: true,
         version,
         path: Some(path),
+        managed,
     }
 }
 

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type { AppLanguage } from "../i18n/types";
 
 export type { AppLanguage };
@@ -200,6 +201,47 @@ export interface EngineInfo {
   available: boolean;
   version: string | null;
   path: string | null;
+  managed?: boolean;
+}
+
+export type EngineInstallMethod =
+  | "portable_zip"
+  | "winget"
+  | "linux_pkexec"
+  | "manual_only";
+
+export interface EngineInstallPlanItem {
+  pack_id: string;
+  engine_ids: EngineId[];
+  method: EngineInstallMethod;
+  recommended: boolean;
+  estimated_bytes: number | null;
+  can_auto_install: boolean;
+  available: boolean;
+  managed: boolean;
+  download_url: string | null;
+}
+
+export type EngineInstallStage =
+  | "starting"
+  | "downloading"
+  | "verifying"
+  | "extracting"
+  | "installing"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface EngineInstallProgress {
+  pack_id: string;
+  engine_ids: EngineId[];
+  stage: EngineInstallStage;
+  progress: number | null;
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  current_index: number;
+  total_packs: number;
+  detail: string | null;
 }
 
 export interface TargetOption {
@@ -335,7 +377,7 @@ export const FORMAT_CATALOG: FormatCatalogEntry[] = [
   { format: "bmp", label: "BMP", category: "image", extensions: [".bmp"], engine: "native_rust" },
   { format: "tiff", label: "TIFF", category: "image", extensions: [".tif", ".tiff"], engine: "native_rust" },
   { format: "ico", label: "ICO", category: "image", extensions: [".ico"], engine: "native_rust" },
-  { format: "svg", label: "SVG", category: "image", extensions: [".svg"], engine: "rsvg_convert" },
+  { format: "svg", label: "SVG", category: "image", extensions: [".svg"], engine: "native_rust" },
   { format: "heic", label: "HEIC", category: "image", extensions: [".heic", ".heif"], engine: "heif_convert" },
   { format: "avif", label: "AVIF", category: "image", extensions: [".avif"], engine: "avif_dec" },
   // Video (9)
@@ -632,6 +674,44 @@ export async function onJobUpdated(
 
 export async function onQueueFinished(handler: () => void): Promise<UnlistenFn> {
   return listen("queue:finished", () => handler());
+}
+
+export async function getEngineInstallPlan(): Promise<EngineInstallPlanItem[]> {
+  return invoke<EngineInstallPlanItem[]>("get_engine_install_plan");
+}
+
+export async function installEngines(engineIds: EngineId[]): Promise<EngineInfo[]> {
+  return invoke<EngineInfo[]>("install_engines", { engineIds });
+}
+
+export async function cancelEngineInstall(): Promise<void> {
+  return invoke("cancel_engine_install");
+}
+
+export async function uninstallManagedEngine(
+  engineId: EngineId,
+): Promise<EngineInfo[]> {
+  return invoke<EngineInfo[]>("uninstall_managed_engine", { engineId });
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  return openUrl(url);
+}
+
+export async function onEngineInstallProgress(
+  handler: (progress: EngineInstallProgress) => void,
+): Promise<UnlistenFn> {
+  return listen<EngineInstallProgress>("engine:install-progress", (event) =>
+    handler(event.payload),
+  );
+}
+
+export async function onEnginesUpdated(
+  handler: (engines: EngineInfo[]) => void,
+): Promise<UnlistenFn> {
+  return listen<EngineInfo[]>("engines:updated", (event) =>
+    handler(event.payload),
+  );
 }
 
 export async function takeInitialFiles(): Promise<string[]> {

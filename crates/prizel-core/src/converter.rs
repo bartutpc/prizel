@@ -194,10 +194,13 @@ pub fn targets_for(source: Format, engines: &EngineRegistry) -> Vec<TargetOption
         out
     } else if source == Format::Svg {
         vec![
-            (Format::Png, EngineId::RsvgConvert),
-            (Format::Jpg, EngineId::RsvgConvert),
-            (Format::Webp, EngineId::RsvgConvert),
-            (Format::Pdf, EngineId::RsvgConvert),
+            (Format::Png, EngineId::NativeRust),
+            (Format::Jpg, EngineId::NativeRust),
+            (Format::Webp, EngineId::NativeRust),
+            (Format::Bmp, EngineId::NativeRust),
+            (Format::Tiff, EngineId::NativeRust),
+            (Format::Ico, EngineId::NativeRust),
+            (Format::Pdf, EngineId::NativeRust),
         ]
     } else if source == Format::Heic {
         vec![
@@ -816,26 +819,20 @@ pub async fn convert_file_with_hooks(
             .await?;
             out_path
         }
-        #[cfg(feature = "external-tools")]
-        (Format::Svg, dst, EngineId::RsvgConvert) => {
-            let bin = engines
-                .path_of(EngineId::RsvgConvert)
-                .ok_or_else(|| PrizelError::EngineUnavailable {
-                    engine: EngineId::RsvgConvert.display_name().to_string(),
-                })?;
+        (Format::Svg, dst, EngineId::NativeRust) => {
+            let input = req.input_path.clone();
             let out_path = temp.out_dir().join(format!("{stem}.{}", dst.extension()));
-            run_rsvg_convert(
-                bin,
-                &temp,
-                &req.input_path,
-                &out_path,
-                dst,
-                options.pdf_render_dpi,
-                options.image_process_options(),
-                timeout,
-                cancel.clone(),
-            )
-            .await?;
+            let out_clone = out_path.clone();
+            let dpi = options.pdf_render_dpi;
+            let image_opts = options.image_process_options();
+            tokio::task::spawn_blocking(move || {
+                crate::image_conv::convert_svg_sync(&input, dst, &out_clone, dpi, image_opts)
+            })
+            .await
+            .map_err(|err| PrizelError::ConversionFailed {
+                engine: EngineId::NativeRust.display_name().to_string(),
+                detail: format!("SVG dönüştürme görevi çöktü: {err}"),
+            })??;
             out_path
         }
         #[cfg(feature = "external-tools")]
@@ -1638,92 +1635,6 @@ async fn run_pandoc(
             engine: EngineId::Pandoc.display_name().to_string(),
             detail: combine_process_output(&output.stderr, &output.stdout),
         });
-    }
-
-    Ok(())
-}
-
-#[cfg(feature = "external-tools")]
-#[allow(clippy::too_many_arguments)]
-async fn run_rsvg_convert(
-    bin: &Path,
-    temp: &TempJobDir,
-    input_path: &Path,
-    output_path: &Path,
-    target: Format,
-    dpi: u16,
-    image_opts: ImageProcessOptions,
-    timeout: Duration,
-    cancel: CancellationToken,
-) -> Result<(), PrizelError> {
-    use crate::process::run_command;
-    use tokio::process::Command;
-
-    if target == Format::Pdf {
-        let mut cmd = Command::new(bin);
-        cmd.arg("-f")
-            .arg("pdf")
-            .arg("-o")
-            .arg(output_path)
-            .arg(input_path);
-        let output = run_command(
-            &mut cmd,
-            EngineId::RsvgConvert.display_name(),
-            timeout,
-            cancel,
-        )
-        .await?;
-        if !output.status.success() {
-            return Err(PrizelError::ConversionFailed {
-                engine: EngineId::RsvgConvert.display_name().to_string(),
-                detail: combine_process_output(&output.stderr, &output.stdout),
-            });
-        }
-        return Ok(());
-    }
-
-    let needs_postprocess =
-        image_opts.max_width.is_some() || image_opts.max_height.is_some() || image_opts.strip_metadata;
-    let tmp_png = if target == Format::Png && !needs_postprocess {
-        output_path.to_path_buf()
-    } else {
-        temp.in_dir().join("svg_rendered.png")
-    };
-    let dpi_str = dpi.clamp(72, 600).to_string();
-    let mut cmd = Command::new(bin);
-    cmd.arg("-f")
-        .arg("png")
-        .arg("-d")
-        .arg(&dpi_str)
-        .arg("-p")
-        .arg(&dpi_str)
-        .arg("-o")
-        .arg(&tmp_png)
-        .arg(input_path);
-    let output = run_command(
-        &mut cmd,
-        EngineId::RsvgConvert.display_name(),
-        timeout,
-        cancel,
-    )
-    .await?;
-    if !output.status.success() {
-        return Err(PrizelError::ConversionFailed {
-            engine: EngineId::RsvgConvert.display_name().to_string(),
-            detail: combine_process_output(&output.stderr, &output.stdout),
-        });
-    }
-
-    if target != Format::Png || needs_postprocess {
-        let out_clone = output_path.to_path_buf();
-        tokio::task::spawn_blocking(move || {
-            convert_image_sync(&tmp_png, target, &out_clone, image_opts)
-        })
-        .await
-        .map_err(|err| PrizelError::ConversionFailed {
-            engine: EngineId::RsvgConvert.display_name().to_string(),
-            detail: format!("SVG son işleme görevi çöktü: {err}"),
-        })??;
     }
 
     Ok(())

@@ -10,7 +10,7 @@ export const PLATFORM_ORDER: HostPlatform[] = [
   "linux_other",
 ];
 
-type ExternalEngineId = Exclude<EngineId, "native_rust">;
+type ExternalEngineId = Exclude<EngineId, "native_rust" | "rsvg_convert">;
 
 const ARCH_PACKAGES: Record<ExternalEngineId, string> = {
   libre_office: "libreoffice-fresh",
@@ -19,7 +19,6 @@ const ARCH_PACKAGES: Record<ExternalEngineId, string> = {
   pdf_to_ppm: "poppler",
   ffmpeg: "ffmpeg",
   ffprobe: "ffmpeg",
-  rsvg_convert: "librsvg",
   heif_convert: "libheif",
   avif_dec: "libavif",
   avif_enc: "libavif",
@@ -33,7 +32,6 @@ const DEBIAN_PACKAGES: Record<ExternalEngineId, string> = {
   pdf_to_ppm: "poppler-utils",
   ffmpeg: "ffmpeg",
   ffprobe: "ffmpeg",
-  rsvg_convert: "librsvg2-bin",
   heif_convert: "libheif-examples",
   avif_dec: "libavif-bin",
   avif_enc: "libavif-bin",
@@ -47,7 +45,6 @@ const FEDORA_PACKAGES: Record<ExternalEngineId, string> = {
   pdf_to_ppm: "poppler-utils",
   ffmpeg: "ffmpeg",
   ffprobe: "ffmpeg",
-  rsvg_convert: "librsvg2-tools",
   heif_convert: "libheif-tools",
   avif_dec: "libavif-tools",
   avif_enc: "libavif-tools",
@@ -61,7 +58,6 @@ const SUSE_PACKAGES: Record<ExternalEngineId, string> = {
   pdf_to_ppm: "poppler-tools",
   ffmpeg: "ffmpeg",
   ffprobe: "ffmpeg",
-  rsvg_convert: "rsvg-convert",
   heif_convert: "libheif-tools",
   avif_dec: "libavif-tools",
   avif_enc: "libavif-tools",
@@ -75,7 +71,6 @@ const LINUX_OTHER_PACKAGES: Record<ExternalEngineId, string> = {
   pdf_to_ppm: "poppler",
   ffmpeg: "ffmpeg",
   ffprobe: "ffmpeg",
-  rsvg_convert: "librsvg",
   heif_convert: "libheif",
   avif_dec: "libavif",
   avif_enc: "libavif",
@@ -89,29 +84,24 @@ const MACOS_COMMANDS: Record<ExternalEngineId, { kind: "cask" | "formula"; pkg: 
   pdf_to_ppm: { kind: "formula", pkg: "poppler" },
   ffmpeg: { kind: "formula", pkg: "ffmpeg" },
   ffprobe: { kind: "formula", pkg: "ffmpeg" },
-  rsvg_convert: { kind: "formula", pkg: "librsvg" },
   heif_convert: { kind: "formula", pkg: "libheif" },
   avif_dec: { kind: "formula", pkg: "libavif" },
   avif_enc: { kind: "formula", pkg: "libavif" },
   unrar: { kind: "formula", pkg: "rar" },
 };
 
-const WINDOWS_COMMANDS: Record<ExternalEngineId, { manager: "winget" | "scoop"; pkg: string }> = {
-  libre_office: { manager: "winget", pkg: "TheDocumentFoundation.LibreOffice" },
-  pandoc: { manager: "winget", pkg: "JohnMacFarlane.Pandoc" },
-  pdf_to_text: { manager: "winget", pkg: "oschwartz10612.Poppler" },
-  pdf_to_ppm: { manager: "winget", pkg: "oschwartz10612.Poppler" },
-  ffmpeg: { manager: "winget", pkg: "Gyan.FFmpeg" },
-  ffprobe: { manager: "winget", pkg: "Gyan.FFmpeg" },
-  rsvg_convert: { manager: "scoop", pkg: "librsvg" },
-  heif_convert: { manager: "scoop", pkg: "libheif" },
-  avif_dec: { manager: "scoop", pkg: "libavif" },
-  avif_enc: { manager: "scoop", pkg: "libavif" },
-  unrar: { manager: "winget", pkg: "RARLab.WinRAR" },
+const WINDOWS_COMMANDS: Partial<Record<ExternalEngineId, string>> = {
+  libre_office: "TheDocumentFoundation.LibreOffice",
+  pandoc: "JohnMacFarlane.Pandoc",
+  pdf_to_text: "oschwartz10612.Poppler",
+  pdf_to_ppm: "oschwartz10612.Poppler",
+  ffmpeg: "Gyan.FFmpeg",
+  ffprobe: "Gyan.FFmpeg",
+  unrar: "RARLab.WinRAR",
 };
 
 function isExternal(id: EngineId): id is ExternalEngineId {
-  return id !== "native_rust";
+  return id !== "native_rust" && id !== "rsvg_convert";
 }
 
 function uniquePackages(ids: EngineId[], map: Record<ExternalEngineId, string>): string[] {
@@ -178,20 +168,17 @@ export function getCombinedInstallCommand(
     }
     case "windows": {
       const wingetPkgs = new Set<string>();
-      const scoopPkgs = new Set<string>();
       for (const id of externalIds) {
-        const entry = WINDOWS_COMMANDS[id];
-        if (entry.manager === "winget") wingetPkgs.add(entry.pkg);
-        else scoopPkgs.add(entry.pkg);
+        const pkg = WINDOWS_COMMANDS[id];
+        if (pkg) wingetPkgs.add(pkg);
       }
-      const cmds: string[] = [];
-      for (const pkg of wingetPkgs) {
-        cmds.push(`winget install ${pkg}`);
-      }
-      if (scoopPkgs.size > 0) {
-        cmds.push(`scoop install ${Array.from(scoopPkgs).join(" ")}`);
-      }
-      return cmds.length > 0 ? cmds.join(" && ") : null;
+      if (wingetPkgs.size === 0) return null;
+      return Array.from(wingetPkgs)
+        .map(
+          (pkg) =>
+            `winget install --id ${pkg} --exact --accept-package-agreements --accept-source-agreements`,
+        )
+        .join(" && ");
     }
     case "linux_other": {
       const pkgs = uniquePackages(externalIds, LINUX_OTHER_PACKAGES);

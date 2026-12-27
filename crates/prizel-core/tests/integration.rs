@@ -1625,24 +1625,32 @@ async fn test_modern_images_svg_heic_avif() {
     let out_dir = dir.path().join("out");
     fs::create_dir_all(&out_dir).unwrap();
     let engines = EngineRegistry::detect_all();
+    let native_engines = EngineRegistry::native_only();
     let opts = ConversionOptions::default();
     let timeout = Duration::from_secs(60);
 
-    assert!(engines.is_available(EngineId::RsvgConvert), "rsvg-convert gerekli");
     assert!(engines.is_available(EngineId::AvifEnc), "avifenc gerekli");
     assert!(engines.is_available(EngineId::AvifDec), "avifdec gerekli");
     assert!(engines.is_available(EngineId::HeifConvert), "heif-convert gerekli");
 
-    // 1. SVG -> PNG / JPG / WebP / PDF
+    // 1. SVG -> PNG / JPG / WebP / BMP / TIFF / ICO / PDF (pure Rust via resvg, zero external engines)
     let svg_path = dir.path().join("sekil.svg");
     fs::write(
         &svg_path,
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#4f46e5"/><circle cx="32" cy="32" r="18" fill="#ffffff"/></svg>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="64"><rect width="128" height="64" fill="#4f46e5"/><circle cx="64" cy="32" r="18" fill="#ffffff"/></svg>"##,
     )
     .unwrap();
     assert_eq!(detect_from_path(&svg_path).unwrap(), Format::Svg);
 
-    for target in [Format::Png, Format::Jpg, Format::Webp, Format::Pdf] {
+    for target in [
+        Format::Png,
+        Format::Jpg,
+        Format::Webp,
+        Format::Bmp,
+        Format::Tiff,
+        Format::Ico,
+        Format::Pdf,
+    ] {
         let res = convert_file(
             &ConversionRequest {
                 input_path: svg_path.clone(),
@@ -1650,14 +1658,41 @@ async fn test_modern_images_svg_heic_avif() {
                 output_dir: Some(out_dir.clone()),
                 options: opts.clone(),
             },
-            &engines,
+            &native_engines,
             timeout,
             CancellationToken::new(),
         )
         .await
         .unwrap_or_else(|e| panic!("SVG -> {target} basarisiz: {e}"));
         assert_eq!(detect_from_path(&res.output_path).unwrap(), target);
+        assert_eq!(res.engine, EngineId::NativeRust);
     }
+
+    // SVG max_width downscale check
+    let scaled_svg_res = convert_file(
+        &ConversionRequest {
+            input_path: svg_path.clone(),
+            target_format: Format::Png,
+            output_dir: Some(out_dir.clone()),
+            options: ConversionOptions {
+                image_max_width: Some(64),
+                conflict_policy: ConflictPolicy::Rename,
+                ..ConversionOptions::default()
+            },
+        },
+        &native_engines,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await
+    .expect("SVG downscale -> PNG");
+    let scaled_dims = image::image_dimensions(&scaled_svg_res.output_path).expect("dims");
+    assert_eq!(scaled_dims, (64, 32));
+
+    // SVG native thumbnail generation
+    let svg_thumb = prizel_core::image_conv::generate_thumbnail_data_url(&svg_path, 64)
+        .expect("SVG thumbnail");
+    assert!(svg_thumb.starts_with("data:image/png;base64,"));
 
     // 2. PNG -> AVIF -> PNG / WebP
     let src_png = dir.path().join("kaynak.png");
@@ -2897,4 +2932,53 @@ async fn test_video_downscale_and_mute_audio() {
     .await
     .expect("MP4 -> MP3 must ignore mute_audio");
     assert_eq!(detect_from_path(&mp3_res.output_path).unwrap(), Format::Mp3);
+}
+
+#[test]
+fn test_managed_engines_dir_detection_and_windows_env_expansion() {
+    let dir = TestDir::new();
+    let expanded = prizel_core::engines::expand_windows_env_vars(
+        r"%LOCALAPPDATA%\Microsoft\WinGet\Links;%UNKNOWN%",
+        |name| match name {
+            "LOCALAPPDATA" => Some(r"C:\Users\demo\AppData\Local".to_string()),
+            _ => None,
+        },
+    );
+    assert_eq!(
+        expanded,
+        r"C:\Users\demo\AppData\Local\Microsoft\WinGet\Links;%UNKNOWN%"
+    );
+
+    let bin_dir = dir.path().join("ffmpeg").join("bin");
+    fs::create_dir_all(&bin_dir).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let fake_ffmpeg = bin_dir.join("ffmpeg");
+        fs::write(&fake_ffmpeg, "#!/bin/sh\necho 'ffmpeg version managed-test-1.0'\n").unwrap();
+        let mut perms = fs::metadata(&fake_ffmpeg).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&fake_ffmpeg, perms).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        let fake_ffmpeg = bin_dir.join("ffmpeg.cmd");
+        fs::write(&fake_ffmpeg, "@echo ffmpeg version managed-test-1.0\r\n").unwrap();
+    }
+
+    #[cfg(unix)]
+    {
+        let registry = EngineRegistry::detect_all_with_managed_dir(Some(dir.path()));
+        let info = registry.get(EngineId::Ffmpeg).expect("ffmpeg entry");
+        assert!(info.available);
+        assert!(info.managed);
+        assert!(info
+            .path
+            .as_ref()
+            .is_some_and(|p| p.starts_with(dir.path())));
+        assert!(info
+            .version
+            .as_deref()
+            .is_some_and(|v| v.contains("managed-test-1.0")));
+    }
 }
