@@ -14,7 +14,7 @@
     <a href="LICENSE">
       <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license" />
     </a>
-    <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-informational?style=flat-square" alt="Platforms: Windows and Linux" />
+    <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-informational?style=flat-square" alt="Platforms: Windows, macOS, and Linux" />
     <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%20v2-orange?style=flat-square" alt="Built with Rust and Tauri v2" />
   </p>
 
@@ -46,8 +46,10 @@
 
 Prebuilt installers and CLI binaries are built via GitHub Actions and published on the [Releases page](https://github.com/bartutpc/prizel/releases):
 
-- **Windows (x64):** NSIS Setup (`.exe`)
+- **Windows (x64):** NSIS Setup (`.exe`), portable `.zip`, and standalone `prizel-windows-x86_64.exe` CLI
+- **macOS (Universal — Apple Silicon & Intel):** `.dmg` bundle + standalone `prizel-macos-universal` CLI
 - **Debian / Ubuntu (x64):** `.deb` package
+- **Fedora / openSUSE (x64):** `.rpm` package
 - **Portable Linux (x64):** `.AppImage` + standalone `prizel-linux-x86_64` CLI
 - **CLI via Cargo (all platforms):** `cargo install prizel-cli` ([crates.io](https://crates.io/crates/prizel-cli))
 - **Arch / CachyOS:** Build locally with the included [`PKGBUILD`](#option-1-native-arch-package-pkgbuild)
@@ -56,7 +58,9 @@ Checksums for every release are provided in `SHA256SUMS.txt`.
 
 > **Windows SmartScreen note:** The `.exe` installer is currently unsigned because Prizel does not yet have an open-source code-signing certificate, so Windows SmartScreen may show an "Unknown publisher" warning. You can verify the download against `SHA256SUMS.txt` or build from source.
 >
-> **Windows Explorer context menu note:** Optional per-user/per-machine *"Convert with Prizel"* file right-click integration via NSIS installer hooks is implemented on `main` and will ship with the next release (on Windows 11, classic entries appear under *"Show more options"* / `Shift+F10`).
+> **macOS Gatekeeper note:** The universal `.dmg` is currently unsigned (no Apple Developer notarization certificate yet). If Gatekeeper blocks first launch, run `xattr -cr "/Applications/Prizel.app"` once.
+>
+> **Windows Explorer context menu note:** The NSIS installer registers *"Convert with Prizel"* for files (`HKCU` for per-user installs, `HKLM` for machine installs). On Windows 11, classic entries appear under *"Show more options"* (`Shift+F10`).
 
 ## Features
 
@@ -67,7 +71,8 @@ Checksums for every release are provided in `SHA256SUMS.txt`.
 - **Built-in PDF tools:** Merge PDFs, extract page ranges, split every page into separate files, rotate pages (90°/180°/270°, all or range), and combine images into a single PDF (pure Rust via `lopdf`).
 - **Recursive folders & media controls:** Drop nested folders with structure preservation, downscale-only image resizing, metadata stripping, same-format JPG/PNG/MP4 processing (source-overwrite protected), video 1080p/720p/480p downscaling, and audio muting.
 - **5-language UI:** Turkish (`tr`), English (`en`), Spanish (`es`), German (`de`), and Simplified Chinese (`zh-CN`) with automatic locale detection.
-- **Desktop integration:** Single-instance window focusing, CLI file-argument queueing (`file://` URI & space-safe), and right-click context menus (*Convert with Prizel*) for KDE Plasma 6 Dolphin, GNOME Files (Nautilus), and XFCE Thunar via `install-user-desktop.sh` (plus Windows Explorer NSIS hook starting with the next release).
+- **Manual update check:** Check GitHub Releases on demand from **Settings → About** — zero background network requests or telemetry.
+- **Desktop integration:** Single-instance window focusing, CLI file-argument queueing (`file://` URI & space-safe), and right-click context menus (*Convert with Prizel*) for Windows Explorer (NSIS installer), KDE Plasma 6 Dolphin, GNOME Files (Nautilus), and XFCE Thunar via `install-user-desktop.sh`.
 - **Conversion history & themes:** Persistent history (max 200 entries) with quick re-queue, size diff badges, image thumbnails, and Dark/Light/System themes.
 - **Mobile-ready core:** `prizel-core` compiles without external CLI dependencies via `--no-default-features`.
 
@@ -113,7 +118,7 @@ prizel convert video.mkv --to mp4 --video-quality high
 
 ```bash
 ./packaging/arch/build-pkg.sh
-sudo pacman -U ./packaging/arch/prizel-1.2.0-1-*.pkg.tar.zst
+sudo pacman -U ./packaging/arch/prizel-1.3.0-1-*.pkg.tar.zst
 ```
 
 All external conversion tools (`libreoffice-fresh`, `pandoc-cli`, `poppler`, `ffmpeg`, `libheif`, `libavif`, `unrar`) are listed as `optdepends` — Prizel runs with its built-in Rust engines even if none of them are installed.
@@ -172,12 +177,13 @@ npm run tauri dev
 - **Paralel kuyruk & PDF araçları:** Aynı anda 8 işe kadar paralel dönüştürme, tekil iptal, gerçek FFmpeg ilerleme çubuğu; PDF birleştirme, sayfa aralığı çıkarma, tek tek bölme, kayıpsız döndürme (90°/180°/270°) ve görselleri tek PDF yapma.
 - **Klasör & medya işleme:** Rekürsif klasör bırakma (yapı koruma), sadece küçülten görsel boyutlandırma, metadata temizliği, aynı format JPG/PNG/MP4 işleme (kaynak korumalı), video 1080p/720p/480p düşürme ve ses kapatma.
 - **5 dil desteği:** Türkçe, İngilizce, İspanyolca, Almanca ve Basitleştirilmiş Çince (otomatik sistem dili algılama).
-- **Dosya yöneticisi sağ tık entegrasyonu:** KDE Plasma 6 Dolphin, GNOME Files (Nautilus) ve XFCE Thunar için `install-user-desktop.sh` ile **Prizel ile Dönüştür** menüsü (Single-Instance); Windows Explorer sağ tık menüsü ise bir sonraki NSIS sürümüyle birlikte gelir (Windows 11'de *"Diğer seçenekleri göster"* / `Shift+F10` altında görünür).
+- **Manuel güncelleme kontrolü:** **Ayarlar → Hakkında** altından isteğe bağlı GitHub Releases kontrolü — arka planda ağ isteği veya telemetri yok.
+- **Dosya yöneticisi sağ tık entegrasyonu:** Windows Explorer (NSIS kurulum; Windows 11'de *"Diğer seçenekleri göster"* / `Shift+F10` altında), KDE Plasma 6 Dolphin, GNOME Files (Nautilus) ve XFCE Thunar (`install-user-desktop.sh`) için **Prizel ile Dönüştür** menüsü (Single-Instance).
 
 ### Kurulum ve Kullanım
-- **Windows (`.exe`), Debian/Ubuntu (`.deb`) ve `.AppImage`:** [GitHub Releases](https://github.com/bartutpc/prizel/releases) sayfasından indirebilirsin (`SHA256SUMS.txt` dahil). Windows kurulum dosyası şu an kod imzasız olduğu için SmartScreen uyarısı verebilir; indirmeyi `SHA256SUMS.txt` ile doğrulayabilir veya kaynaktan derleyebilirsin.
+- **Windows (`.exe`, portable `.zip`, CLI), macOS Universal (`.dmg`, CLI), Debian/Ubuntu (`.deb`), Fedora/openSUSE (`.rpm`) ve `.AppImage`:** [GitHub Releases](https://github.com/bartutpc/prizel/releases) sayfasından indirebilirsin (`SHA256SUMS.txt` dahil). Windows `.exe` SmartScreen uyarısı gösterebilir; macOS `.dmg` imzasız olduğu için ilk açılışta `xattr -cr "/Applications/Prizel.app"` gerekebilir.
 - **CLI (`crates.io`):** `cargo install prizel-cli`
-- **Arch/CachyOS paket:** `./packaging/arch/build-pkg.sh && sudo pacman -U ./packaging/arch/prizel-1.2.0-1-*.pkg.tar.zst`
+- **Arch/CachyOS paket:** `./packaging/arch/build-pkg.sh && sudo pacman -U ./packaging/arch/prizel-1.3.0-1-*.pkg.tar.zst`
 - **Sudo'suz kullanıcı kurulumu:** `cargo build --release -p prizel-desktop -p prizel-cli && ./packaging/linux/install-user-desktop.sh`
 - **CLI örnekleri:** `prizel engines`, `prizel formats`, `prizel convert dosya.png --to webp`
 

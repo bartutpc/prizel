@@ -4,7 +4,7 @@
   const REPO_URL = "https://github.com/bartutpc/prizel";
   const LATEST_RELEASE_URL = `${REPO_URL}/releases/latest`;
   const API_LATEST_URL = "https://api.github.com/repos/bartutpc/prizel/releases/latest";
-  const FALLBACK_VERSION = "v1.2.0";
+  const FALLBACK_VERSION = "v1.3.0";
 
   // Exact 56 formats across 9 categories matching README.md
   const FORMATS = [
@@ -169,7 +169,7 @@
         "Downscale-only image resizing, metadata stripping, same-format JPG/PNG/MP4 processing, 1080p/720p/480p video downscaling, and audio muting.",
       "f6.title": "5 Languages & Right-Click Menus",
       "f6.desc":
-        "Turkish, English, Spanish, German, and Simplified Chinese UI with Dark/Light themes, plus Dolphin, Nautilus, Thunar, and upcoming Windows Explorer menus.",
+        "Turkish, English, Spanish, German, and Simplified Chinese UI with Dark/Light themes, plus Windows Explorer, Dolphin, Nautilus, and Thunar menus.",
       "formats.title": "56 Formats Across 9 Categories",
       "formats.subtitle":
         "Search or filter every format supported by Prizel — powered by built-in Rust engines and optional local tools.",
@@ -297,7 +297,7 @@
         "Sadece küçülten görsel boyutlandırma, metadata temizleme, aynı format JPG/PNG/MP4 işleme, 1080p/720p/480p video düşürme ve ses kapatma.",
       "f6.title": "5 Dil & Sağ Tık Menüleri",
       "f6.desc":
-        "Türkçe, İngilizce, İspanyolca, Almanca ve Çince arayüz, Koyu/Açık tema; Dolphin, Nautilus, Thunar ve sonraki sürümde Windows Explorer sağ tık desteği.",
+        "Türkçe, İngilizce, İspanyolca, Almanca ve Çince arayüz, Koyu/Açık tema; Windows Explorer, Dolphin, Nautilus ve Thunar sağ tık desteği.",
       "formats.title": "9 Kategoride 56 Format",
       "formats.subtitle":
         "Prizel'in desteklediği tüm formatları ara veya filtrele — yerleşik Rust motorları ve isteğe bağlı yerel araçlarla.",
