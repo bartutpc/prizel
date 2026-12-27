@@ -1,0 +1,47 @@
+# DRAFT BLUEPRINT — Not yet wired for offline Flathub CI builds.
+# See packaging/flatpak/README.md for the sandbox engine strategy and TODO items.
+app-id: com.prizel.app
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.node22
+command: prizel-desktop
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=home
+
+add-extensions:
+  org.freedesktop.Platform.ffmpeg-full:
+    directory: lib/ffmpeg
+    version: '24.08'
+    add-ld-path: .
+    no-autodownload: false
+    autodelete: false
+
+modules:
+  - name: prizel
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node22/bin
+      env:
+        CARGO_HOME: /run/build/prizel/cargo
+    build-commands:
+      # TODO: Replace with offline vendored npm/cargo sources for Flathub submission.
+      - npm --prefix apps/desktop ci --offline
+      - npm --prefix apps/desktop run build
+      - cargo build --release --offline --locked -p prizel-desktop -p prizel-cli
+      - install -Dm755 target/release/prizel-desktop /app/bin/prizel-desktop
+      - install -Dm755 target/release/prizel /app/bin/prizel
+      - install -Dm644 packaging/linux/prizel.desktop /app/share/applications/com.prizel.app.desktop
+      - install -Dm644 assets/prizel.svg /app/share/icons/hicolor/scalable/apps/com.prizel.app.svg
+      # TODO: Add AppStream metainfo file:
+      # - install -Dm644 packaging/flatpak/com.prizel.app.metainfo.xml /app/share/metainfo/com.prizel.app.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..

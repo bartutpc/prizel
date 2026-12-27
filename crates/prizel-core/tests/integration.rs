@@ -2144,6 +2144,29 @@ fn test_is_newer_version_semver_comparison() {
 }
 
 #[test]
+fn test_macos_fallback_search_dirs_includes_homebrew_and_libreoffice() {
+    use prizel_core::engines::macos_fallback_search_dirs;
+
+    let without_home = macos_fallback_search_dirs(None);
+    assert_eq!(
+        without_home,
+        vec![
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
+            PathBuf::from("/opt/local/bin"),
+            PathBuf::from("/Applications/LibreOffice.app/Contents/MacOS"),
+        ]
+    );
+
+    let with_home = macos_fallback_search_dirs(Some(Path::new("/Users/tester")));
+    assert_eq!(with_home.len(), 5);
+    assert_eq!(
+        with_home[4],
+        PathBuf::from("/Users/tester/Applications/LibreOffice.app/Contents/MacOS")
+    );
+}
+
+#[test]
 fn test_format_all_roundtrip() {
     use std::collections::HashSet;
     use std::str::FromStr;

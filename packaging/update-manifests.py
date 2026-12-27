@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update Winget, AUR (prizel-bin), and Scoop manifests from a release SHA256SUMS.txt."""
+"""Update Winget, AUR (prizel-bin), Scoop, and Homebrew Cask manifests from a release SHA256SUMS.txt."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 WINGET_ROOT = REPO_ROOT / "packaging" / "winget" / "manifests" / "b" / "bartutpc" / "Prizel"
 AUR_DIR = REPO_ROOT / "packaging" / "aur" / "prizel-bin"
 SCOOP_PATH = REPO_ROOT / "packaging" / "scoop" / "prizel.json"
+HOMEBREW_PATH = REPO_ROOT / "packaging" / "homebrew" / "prizel.rb"
 RELEASE_BASE = "https://github.com/bartutpc/prizel/releases/download"
 
 
@@ -219,9 +220,27 @@ def update_scoop(version: str, tag: str, zip_name: str, zip_sha256: str) -> None
     print(f"Updated Scoop manifest at {SCOOP_PATH}")
 
 
+def update_homebrew(version: str, dmg_name: str, dmg_sha256: str) -> None:
+    dmg_template = dmg_name.replace(version, "#{version}")
+    content = HOMEBREW_PATH.read_text(encoding="utf-8")
+    content, n_ver = re.subn(r'^\s*version\s+"[^"]+"', f'  version "{version}"', content, count=1, flags=re.MULTILINE)
+    content, n_sha = re.subn(r'^\s*sha256\s+"[^"]+"', f'  sha256 "{dmg_sha256}"', content, count=1, flags=re.MULTILINE)
+    content, n_url = re.subn(
+        r'^\s*url\s+"[^"]+"',
+        f'  url "{RELEASE_BASE}/v#{{version}}/{dmg_template}"',
+        content,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if (n_ver, n_sha, n_url) != (1, 1, 1):
+        raise ValueError(f"Unexpected Homebrew cask format in {HOMEBREW_PATH}")
+    HOMEBREW_PATH.write_text(content, encoding="utf-8")
+    print(f"Updated Homebrew Cask at {HOMEBREW_PATH}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Update Winget, AUR (prizel-bin), and Scoop manifests from SHA256SUMS.txt."
+        description="Update Winget, AUR (prizel-bin), Scoop, and Homebrew Cask manifests from SHA256SUMS.txt."
     )
     parser.add_argument("--version", required=True, help="Release version without leading 'v' (e.g. 1.2.1)")
     parser.add_argument("--sums", required=True, type=pathlib.Path, help="Path to SHA256SUMS.txt")
@@ -258,6 +277,12 @@ def main() -> int:
         update_scoop(version, tag, portable_zip[0], portable_zip[1])
     else:
         print("Info: prizel-windows-x86_64-portable.zip not found in SHA256SUMS.txt; Scoop manifest unchanged.")
+
+    dmg = find_asset(sums, lambda n: n.lower().endswith(".dmg"), "macOS universal .dmg")
+    if dmg:
+        update_homebrew(version, dmg[0], dmg[1])
+    else:
+        print("Info: No macOS .dmg found in SHA256SUMS.txt; Homebrew Cask unchanged.")
 
     return 0
 

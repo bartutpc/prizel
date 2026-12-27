@@ -466,6 +466,20 @@ fn find_windows_program(rel_paths: &[&str]) -> Option<PathBuf> {
 }
 
 #[cfg(feature = "external-tools")]
+pub fn macos_fallback_search_dirs(home: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs = vec![
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+        PathBuf::from("/opt/local/bin"),
+        PathBuf::from("/Applications/LibreOffice.app/Contents/MacOS"),
+    ];
+    if let Some(h) = home {
+        dirs.push(h.join("Applications/LibreOffice.app/Contents/MacOS"));
+    }
+    dirs
+}
+
+#[cfg(feature = "external-tools")]
 fn resolve_external_bin(
     id: EngineId,
     managed_dir: Option<&Path>,
@@ -487,6 +501,21 @@ fn resolve_external_bin(
     for name in which_names {
         if let Ok(path) = which::which(name) {
             return (Some(path), false);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        for dir in macos_fallback_search_dirs(home.as_deref()) {
+            for name in which_names {
+                let candidate = dir.join(name);
+                if is_executable_file(&candidate) {
+                    return (Some(candidate), false);
+                }
+            }
         }
     }
 

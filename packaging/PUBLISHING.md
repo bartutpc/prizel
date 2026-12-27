@@ -79,3 +79,15 @@ Users can then install the CLI with:
 ```bash
 cargo install prizel-cli
 ```
+
+## 5. Homebrew Cask (macOS Universal)
+
+Starting with the next tagged release (e.g. `v1.3.0`), GitHub Actions builds a universal `.dmg` (`arm64` + `x86_64`) and `prizel-macos-universal` CLI binary. After downloading `SHA256SUMS.txt`, run `packaging/update-manifests.py` to populate `packaging/homebrew/prizel.rb`.
+
+You can host `Casks/prizel.rb` in a tap repository (e.g. `bartutpc/homebrew-tap`) so users install via:
+
+```bash
+brew install --cask bartutpc/tap/prizel
+```
+
+> **macOS Gatekeeper note:** Without an Apple Developer ID / notarization certificate (\$99/year), the `.dmg` is unsigned. Users may need to run `xattr -cr "/Applications/Prizel.app"` once before first launch.

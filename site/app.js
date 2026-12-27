@@ -104,10 +104,12 @@
       "hero.downloadDefault": "Download Prizel",
       "hero.downloadWindows": "Download for Windows (.exe)",
       "hero.downloadLinux": "Download for Linux (.AppImage / .deb)",
+      "hero.downloadMac": "Download for macOS (.dmg)",
       "hero.viewGithub": "View on GitHub",
       "hero.noteWindows": "Detected Windows x64 — currently unsigned; verify via SHA256SUMS.txt.",
       "hero.noteLinux": "Detected Linux x64 — .deb, .AppImage, CLI binary, and Arch PKGBUILD available.",
       "hero.noteMac": "macOS builds are not available yet (Windows & Linux are supported today; macOS is planned).",
+      "hero.noteMacReady": "Detected macOS — unsigned universal .dmg; first launch may need xattr -cr \"/Applications/Prizel.app\".",
       "trust.noUpload": "No cloud uploads",
       "trust.noLimits": "No file-size or daily limits",
       "trust.noAds": "No ads or sign-ups",
@@ -201,6 +203,10 @@
       "dl.cliBtn": "Download CLI",
       "dl.archSub": "Build locally using the included PKGBUILD",
       "dl.archBtn": "View PKGBUILD",
+      "dl.macSub": "Apple Silicon & Intel (.dmg + CLI)",
+      "dl.macNote":
+        'Currently unsigned (no Apple Developer notarization yet). If Gatekeeper blocks first launch, run: xattr -cr "/Applications/Prizel.app"',
+      "dl.macBtn": "Download .dmg",
       "dl.recommended": "Detected",
       "dl.releaseNotes": "Release notes",
       "dl.allReleases": "All releases",
@@ -226,10 +232,12 @@
       "hero.downloadDefault": "Prizel'i İndir",
       "hero.downloadWindows": "Windows için İndir (.exe)",
       "hero.downloadLinux": "Linux için İndir (.AppImage / .deb)",
+      "hero.downloadMac": "macOS için İndir (.dmg)",
       "hero.viewGithub": "GitHub'da İncele",
       "hero.noteWindows": "Windows x64 algılandı — .exe şu an kod imzasızdır; SHA256SUMS.txt ile doğrulayabilirsin.",
       "hero.noteLinux": "Linux x64 algılandı — .deb, .AppImage, CLI ve Arch PKGBUILD seçenekleri mevcut.",
       "hero.noteMac": "macOS derlemesi henüz mevcut değil (şu an Windows ve Linux destekleniyor; macOS planlanıyor).",
+      "hero.noteMacReady": "macOS algılandı — imzasız universal .dmg; ilk açılışta xattr -cr \"/Applications/Prizel.app\" gerekebilir.",
       "trust.noUpload": "Buluta yükleme yok",
       "trust.noLimits": "Boyut veya günlük sınır yok",
       "trust.noAds": "Reklam ve üyelik yok",
@@ -323,6 +331,10 @@
       "dl.cliBtn": "CLI İndir",
       "dl.archSub": "Dahili PKGBUILD ile yerelde derle",
       "dl.archBtn": "PKGBUILD'i Gör",
+      "dl.macSub": "Apple Silicon & Intel (.dmg + CLI)",
+      "dl.macNote":
+        'Şu an imzasızdır (Apple Developer notarization yok). Gatekeeper ilk açılışı engellerse çalıştır: xattr -cr "/Applications/Prizel.app"',
+      "dl.macBtn": ".dmg İndir",
       "dl.recommended": "Algılandı",
       "dl.releaseNotes": "Sürüm notları",
       "dl.allReleases": "Tüm sürümler",
@@ -345,6 +357,8 @@
     rpm: null,
     appimage: LATEST_RELEASE_URL,
     cli: LATEST_RELEASE_URL,
+    dmg: null,
+    macosCli: null,
     sha256: LATEST_RELEASE_URL,
     notes: LATEST_RELEASE_URL,
   };
@@ -442,13 +456,20 @@
 
     const winCard = document.getElementById("card-windows");
     const debCard = document.getElementById("card-deb");
+    const macCard = document.getElementById("card-macos");
     const winTag = document.getElementById("tag-windows");
     const linuxTag = document.getElementById("tag-linux");
+    const macTag = document.getElementById("tag-macos");
 
     if (winCard) winCard.classList.toggle("recommended", detectedOS === "windows");
     if (debCard) debCard.classList.toggle("recommended", detectedOS === "linux");
+    if (macCard) {
+      macCard.hidden = !releaseUrls.dmg;
+      macCard.classList.toggle("recommended", detectedOS === "macos" && Boolean(releaseUrls.dmg));
+    }
     if (winTag) winTag.hidden = detectedOS !== "windows";
     if (linuxTag) linuxTag.hidden = detectedOS !== "linux";
+    if (macTag) macTag.hidden = !(detectedOS === "macos" && Boolean(releaseUrls.dmg));
 
     if (primaryBtn && primaryLabel && osNote) {
       osNote.classList.remove("is-warn");
@@ -461,10 +482,16 @@
         primaryLabel.textContent = t("hero.downloadLinux");
         osNote.textContent = t("hero.noteLinux");
       } else if (detectedOS === "macos") {
-        primaryBtn.href = "#download";
-        primaryLabel.textContent = t("hero.downloadDefault");
-        osNote.textContent = t("hero.noteMac");
-        osNote.classList.add("is-warn");
+        if (releaseUrls.dmg) {
+          primaryBtn.href = releaseUrls.dmg;
+          primaryLabel.textContent = t("hero.downloadMac");
+          osNote.textContent = t("hero.noteMacReady");
+        } else {
+          primaryBtn.href = "#download";
+          primaryLabel.textContent = t("hero.downloadDefault");
+          osNote.textContent = t("hero.noteMac");
+          osNote.classList.add("is-warn");
+        }
       } else {
         primaryBtn.href = "#download";
         primaryLabel.textContent = t("hero.downloadDefault");
@@ -502,6 +529,20 @@
 
     setLink("btn-linux-cli", releaseUrls.cli);
     setSize("size-linux-cli", releaseSizes.cli);
+
+    setLink("btn-macos-dmg", releaseUrls.dmg);
+    setSize("size-macos-dmg", releaseSizes.dmg);
+
+    const macCliBtn = document.getElementById("btn-macos-cli");
+    if (macCliBtn) {
+      if (releaseUrls.macosCli) {
+        macCliBtn.href = releaseUrls.macosCli;
+        macCliBtn.hidden = false;
+      } else {
+        macCliBtn.hidden = true;
+      }
+    }
+    setSize("size-macos-cli", releaseSizes.macosCli);
 
     setLink("link-sha256", releaseUrls.sha256);
     setLink("link-release-notes", releaseUrls.notes);
@@ -639,7 +680,7 @@
         const name = asset.name.toLowerCase();
         const url = asset.browser_download_url;
         const size = Number(asset.size) || 0;
-        if (name.endsWith(".exe")) {
+        if (name.endsWith(".exe") && name.includes("setup")) {
           releaseUrls.exe = url;
           releaseSizes.exe = size;
         } else if (name.endsWith(".deb")) {
@@ -654,6 +695,12 @@
         } else if (name === "prizel-linux-x86_64") {
           releaseUrls.cli = url;
           releaseSizes.cli = size;
+        } else if (name.endsWith(".dmg")) {
+          releaseUrls.dmg = url;
+          releaseSizes.dmg = size;
+        } else if (name === "prizel-macos-universal") {
+          releaseUrls.macosCli = url;
+          releaseSizes.macosCli = size;
         } else if (name === "sha256sums.txt") {
           releaseUrls.sha256 = url;
         }

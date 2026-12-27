@@ -404,6 +404,31 @@ sudo pacman -U ./packaging/arch/prizel-*.pkg.tar.zst</code></pre>
                 <a class="btn btn-secondary btn-sm" href="https://github.com/bartutpc/prizel/tree/main/packaging/arch" target="_blank" rel="noopener noreferrer" data-i18n="dl.archBtn">View PKGBUILD</a>
               </div>
             </article>
+
+            <article class="download-card" id="card-macos" hidden>
+              <div>
+                <div class="download-head">
+                  <div>
+                    <h3>macOS (Universal)</h3>
+                    <p class="download-sub" data-i18n="dl.macSub">Apple Silicon &amp; Intel (.dmg + CLI)</p>
+                  </div>
+                  <span class="download-tag" id="tag-macos" hidden data-i18n="dl.recommended">Detected</span>
+                </div>
+              </div>
+              <p class="download-note" data-i18n="dl.macNote">
+                Currently unsigned (no Apple Developer notarization yet). If Gatekeeper blocks first launch, run: xattr -cr "/Applications/Prizel.app"
+              </p>
+              <div class="download-actions">
+                <a class="btn btn-primary btn-sm" id="btn-macos-dmg" href="https://github.com/bartutpc/prizel/releases/latest" target="_blank" rel="noopener noreferrer">
+                  <span data-i18n="dl.macBtn">Download .dmg</span>
+                </a>
+                <span class="download-sub" id="size-macos-dmg"></span>
+                <a class="btn btn-secondary btn-sm" id="btn-macos-cli" href="https://github.com/bartutpc/prizel/releases/latest" target="_blank" rel="noopener noreferrer" hidden>
+                  <span data-i18n="dl.cliBtn">Download CLI</span>
+                </a>
+                <span class="download-sub" id="size-macos-cli"></span>
+              </div>
+            </article>
           </div>
 
           <div class="downloads-footer">
