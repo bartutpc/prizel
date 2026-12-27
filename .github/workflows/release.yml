@@ -9,7 +9,7 @@ on:
       release_tag:
         description: 'GitHub Release tag to attach built installers to (leave empty for artifacts only)'
         required: false
-        default: 'v1.2.0'
+        default: ''
         type: string
 
 permissions:
