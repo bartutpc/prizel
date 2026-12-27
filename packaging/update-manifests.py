@@ -92,11 +92,11 @@ ManifestVersion: 1.6.0
 PackageIdentifier: bartutpc.Prizel
 PackageVersion: {version}
 PackageLocale: en-US
-Publisher: Prizel Contributors
+Publisher: Bartu Topçu
 PublisherUrl: https://github.com/bartutpc/prizel
 PublisherSupportUrl: https://github.com/bartutpc/prizel/issues
 PackageName: Prizel
-PackageUrl: https://github.com/bartutpc/prizel
+PackageUrl: https://bartutpc.github.io/prizel/
 License: MIT
 LicenseUrl: https://github.com/bartutpc/prizel/blob/main/LICENSE
 ShortDescription: Offline-first native desktop and CLI file converter (56 formats) and local PDF toolkit.
