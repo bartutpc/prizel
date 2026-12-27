@@ -142,8 +142,6 @@ cd apps/desktop
 npm run tauri dev
 ```
 
-Legacy settings and history from `~/.config/com.morpho.app/` are migrated once automatically on first launch to `~/.config/com.prizel.app/` without deleting the old folder.
-
 ## Contributing & Security
 
 - Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions, checks, and conventions.
@@ -166,7 +164,6 @@ Legacy settings and history from `~/.config/com.morpho.app/` are migrated once a
 - **Klasör & medya işleme:** Rekürsif klasör bırakma (yapı koruma), sadece küçülten görsel boyutlandırma, metadata temizliği, aynı format JPG/PNG/MP4 işleme (kaynak korumalı), video 1080p/720p/480p düşürme ve ses kapatma.
 - **5 dil desteği:** Türkçe, İngilizce, İspanyolca, Almanca ve Basitleştirilmiş Çince (otomatik sistem dili algılama).
 - **KDE Plasma 6 / Dolphin entegrasyonu:** Dosyalara sağ tıklayıp **Prizel ile Dönüştür** seçerek tek veya çoklu dosyayı açık Prizel penceresinin kuyruğuna doğrudan ekleyebilirsin (Single-Instance).
-- **Otomatik geçiş:** Eski `com.morpho.app` ayarları ve geçmişi ilk açılışta silinmeden `~/.config/com.prizel.app/` altına bir kez kopyalanır.
 
 ### Kurulum ve Kullanım
 - **Windows (`.exe`), Debian/Ubuntu (`.deb`) ve `.AppImage`:** [GitHub Releases](https://github.com/bartutpc/prizel/releases) sayfasından indirebilirsin (`SHA256SUMS.txt` dahil). Windows kurulum dosyası şu an kod imzasız olduğu için SmartScreen uyarısı verebilir; indirmeyi `SHA256SUMS.txt` ile doğrulayabilir veya kaynaktan derleyebilirsin.

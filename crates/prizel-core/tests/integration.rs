@@ -173,7 +173,7 @@ fn test_unique_output_path_and_temp_cleanup() {
     };
     assert!(!job_dir_path.exists(), "TempJobDir drop sonrası silinmeli");
 
-    let stale = dir.path().join("morpho-job-stale-test");
+    let stale = dir.path().join("prizel-job-stale-test");
     fs::create_dir_all(&stale).unwrap();
     let removed = cleanup_stale_temp_dirs_in(dir.path());
     assert_eq!(removed, 1);
@@ -2112,51 +2112,19 @@ async fn test_archives_zip_targz_tar_sevenz() {
 }
 
 #[test]
-fn test_migrate_legacy_app_dir_copies_once_and_preserves_legacy() {
-    use prizel_core::config::migrate_legacy_app_dir;
-
-    let root = TestDir::new();
-    let legacy_dir = root.path().join("com.morpho.app");
-    let new_dir = root.path().join("com.prizel.app");
-    fs::create_dir_all(&legacy_dir).unwrap();
-    fs::write(legacy_dir.join("config.json"), r#"{"theme":"light"}"#).unwrap();
-    fs::write(legacy_dir.join("history.json"), r#"[{"id":"1"}]"#).unwrap();
-
-    assert!(migrate_legacy_app_dir(&new_dir, &legacy_dir));
-    assert_eq!(
-        fs::read_to_string(new_dir.join("config.json")).unwrap(),
-        r#"{"theme":"light"}"#
-    );
-    assert_eq!(
-        fs::read_to_string(new_dir.join("history.json")).unwrap(),
-        r#"[{"id":"1"}]"#
-    );
-    assert!(legacy_dir.join("config.json").is_file());
-    assert!(legacy_dir.join("history.json").is_file());
-
-    // Subsequent edits in new_dir must not be overwritten by a second call.
-    fs::write(new_dir.join("config.json"), r#"{"theme":"dark"}"#).unwrap();
-    assert!(!migrate_legacy_app_dir(&new_dir, &legacy_dir));
-    assert_eq!(
-        fs::read_to_string(new_dir.join("config.json")).unwrap(),
-        r#"{"theme":"dark"}"#
-    );
-}
-
-#[test]
-fn test_cleanup_stale_temp_dirs_removes_current_and_legacy() {
+fn test_cleanup_stale_temp_dirs_removes_prizel_job_dirs_only() {
     let dir = TestDir::new();
     let current = dir.path().join("prizel-job-current-test");
-    let legacy = dir.path().join("morpho-job-legacy-test");
+    let stale = dir.path().join("prizel-job-stale-test");
     let unrelated = dir.path().join("keep-this-dir");
     fs::create_dir_all(&current).unwrap();
-    fs::create_dir_all(&legacy).unwrap();
+    fs::create_dir_all(&stale).unwrap();
     fs::create_dir_all(&unrelated).unwrap();
 
     let removed = cleanup_stale_temp_dirs_in(dir.path());
     assert_eq!(removed, 2);
     assert!(!current.exists());
-    assert!(!legacy.exists());
+    assert!(!stale.exists());
     assert!(unrelated.exists());
 }
 

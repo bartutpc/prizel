@@ -1,4 +1,4 @@
-use crate::branding::{LEGACY_TEMP_DIR_PREFIX, TEMP_DIR_PREFIX};
+use crate::branding::TEMP_DIR_PREFIX;
 use crate::config::ConflictPolicy;
 use crate::error::PrizelError;
 use serde::{Deserialize, Serialize};
@@ -95,7 +95,7 @@ impl Drop for TempJobDir {
     }
 }
 
-/// Removes leftover `prizel-job-*` and legacy `morpho-job-*` directories from previous crashes or forced exits.
+/// Removes leftover `prizel-job-*` directories from previous crashes or forced exits.
 pub fn cleanup_stale_temp_dirs() -> usize {
     cleanup_stale_temp_dirs_in(&std::env::temp_dir())
 }
@@ -111,7 +111,7 @@ pub fn cleanup_stale_temp_dirs_in(base: &Path) -> usize {
         let Some(name_str) = name.to_str() else {
             continue;
         };
-        if !name_str.starts_with(TEMP_DIR_PREFIX) && !name_str.starts_with(LEGACY_TEMP_DIR_PREFIX) {
+        if !name_str.starts_with(TEMP_DIR_PREFIX) {
             continue;
         }
         let path = entry.path();

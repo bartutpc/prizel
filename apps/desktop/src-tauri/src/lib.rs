@@ -789,10 +789,6 @@ pub fn run() {
                 .path()
                 .app_config_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("prizel-config"));
-            if let Some(parent) = config_dir.parent() {
-                let legacy_dir = parent.join(prizel_core::branding::LEGACY_APP_ID);
-                let _ = prizel_core::config::migrate_legacy_app_dir(&config_dir, &legacy_dir);
-            }
             let config_store = ConfigStore::new(config_dir.clone());
             let config = config_store.load();
             let history_store = Arc::new(Mutex::new(HistoryStore::new(config_dir)));

@@ -200,35 +200,3 @@ impl ConfigStore {
         Ok(clean)
     }
 }
-
-/// Copies `config.json` and `history.json` once from a legacy app config dir
-/// (e.g. `com.morpho.app`) into `new_dir` without deleting `legacy_dir`.
-/// Returns `true` if at least one file was copied.
-pub fn migrate_legacy_app_dir(new_dir: &Path, legacy_dir: &Path) -> bool {
-    if new_dir == legacy_dir || new_dir.join("config.json").exists() || !legacy_dir.is_dir() {
-        return false;
-    }
-
-    let legacy_config = legacy_dir.join("config.json");
-    let legacy_history = legacy_dir.join("history.json");
-    let has_config = legacy_config.is_file();
-    let has_history = legacy_history.is_file();
-    if !has_config && !has_history {
-        return false;
-    }
-
-    if fs::create_dir_all(new_dir).is_err() {
-        return false;
-    }
-
-    let mut copied = false;
-    if has_config && fs::copy(&legacy_config, new_dir.join("config.json")).is_ok() {
-        copied = true;
-    }
-    let new_history = new_dir.join("history.json");
-    if has_history && !new_history.exists() && fs::copy(&legacy_history, &new_history).is_ok() {
-        copied = true;
-    }
-
-    copied
-}
