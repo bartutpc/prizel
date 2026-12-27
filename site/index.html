@@ -339,6 +339,8 @@
               <p class="download-note" data-i18n="dl.winNote">
                 Currently unsigned (no code-signing certificate yet), so Windows SmartScreen may show an "Unknown publisher" prompt. Verify via SHA256SUMS.txt or build from source.
               </p>
+              <pre class="code-inline-block"><code>scoop bucket add prizel https://github.com/bartutpc/scoop-bucket
+scoop install prizel</code></pre>
               <div class="download-actions">
                 <a class="btn btn-primary btn-sm" id="btn-windows-exe" href="https://github.com/bartutpc/prizel/releases/latest" target="_blank" rel="noopener noreferrer">
                   <span data-i18n="dl.winBtn">Download .exe</span>
@@ -418,6 +420,7 @@ sudo pacman -U ./packaging/arch/prizel-*.pkg.tar.zst</code></pre>
               <p class="download-note" data-i18n="dl.macNote">
                 Currently unsigned (no Apple Developer notarization yet). If Gatekeeper blocks first launch, run: xattr -cr "/Applications/Prizel.app"
               </p>
+              <pre class="code-inline-block"><code>brew install --cask bartutpc/tap/prizel</code></pre>
               <div class="download-actions">
                 <a class="btn btn-primary btn-sm" id="btn-macos-dmg" href="https://github.com/bartutpc/prizel/releases/latest" target="_blank" rel="noopener noreferrer">
                   <span data-i18n="dl.macBtn">Download .dmg</span>

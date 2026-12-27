@@ -1,22 +1,21 @@
 # Publishing Prizel to Package Managers
 
-This guide covers publishing Prizel to **AUR (`prizel-bin`)**, **Winget**, **Scoop**, and **crates.io**, and updating manifests for new releases.
+This guide covers publishing Prizel to **AUR (`prizel-bin`)**, **Winget**, **Scoop**, **Homebrew Cask**, and **crates.io**, and updating manifests for new releases.
 
 ## Updating Manifests for a New Release
 
-After tagging and publishing a new GitHub Release (for example `v1.2.1`):
+After tagging and publishing a new GitHub Release (for example `v1.3.1`):
 
-1. Download `SHA256SUMS.txt` from the release page (or via `gh release download v1.2.1 -p SHA256SUMS.txt`).
+1. Download `SHA256SUMS.txt` from the release page (or via `gh release download v1.3.1 -p SHA256SUMS.txt`).
 2. Run:
    ```bash
-   python3 packaging/update-manifests.py --version 1.2.1 --sums /path/to/SHA256SUMS.txt
+   python3 packaging/update-manifests.py --version 1.3.1 --sums /path/to/SHA256SUMS.txt
    ```
    This updates:
    - `packaging/winget/manifests/b/bartutpc/Prizel/<version>/` (3 YAML files, uppercase SHA256)
    - `packaging/aur/prizel-bin/PKGBUILD` (and regenerates `.SRCINFO` if `makepkg` is installed)
    - `packaging/scoop/prizel.json` (when `prizel-windows-x86_64-portable.zip` is present in `SHA256SUMS.txt`)
-
-> Note: `prizel-windows-x86_64-portable.zip`, `prizel-windows-x86_64.exe`, and `.rpm` bundles were added to `.github/workflows/release.yml` after `v1.2.0`, so they will be published starting with the next tagged release.
+   - `packaging/homebrew/prizel.rb` (when `Prizel_<version>_universal.dmg` is present in `SHA256SUMS.txt`)
 
 ---
 
@@ -52,14 +51,14 @@ winget validate --manifest packaging\winget\manifests\b\bartutpc\Prizel\1.2.0
 
 ## 3. Scoop (Windows Portable)
 
-Wait until the next release tag produces `prizel-windows-x86_64-portable.zip`, then run `packaging/update-manifests.py` to populate the real SHA256 hash in `packaging/scoop/prizel.json`.
-
-You can either host `bucket/prizel.json` in your own Scoop bucket repository (e.g. `bartutpc/scoop-bucket`) so users install via:
+The official Scoop bucket is live at [`bartutpc/scoop-bucket`](https://github.com/bartutpc/scoop-bucket) (`v1.3.0`). Users install with:
 
 ```powershell
 scoop bucket add prizel https://github.com/bartutpc/scoop-bucket
 scoop install prizel
 ```
+
+For future releases, after running `packaging/update-manifests.py`, copy the updated `packaging/scoop/prizel.json` to `bucket/prizel.json` in `bartutpc/scoop-bucket`, commit, and push.
 
 ## 4. crates.io (`prizel-core` and `prizel-cli`)
 
@@ -82,12 +81,12 @@ cargo install prizel-cli
 
 ## 5. Homebrew Cask (macOS Universal)
 
-Starting with the next tagged release (e.g. `v1.3.0`), GitHub Actions builds a universal `.dmg` (`arm64` + `x86_64`) and `prizel-macos-universal` CLI binary. After downloading `SHA256SUMS.txt`, run `packaging/update-manifests.py` to populate `packaging/homebrew/prizel.rb`.
-
-You can host `Casks/prizel.rb` in a tap repository (e.g. `bartutpc/homebrew-tap`) so users install via:
+The official Homebrew tap is live at [`bartutpc/homebrew-tap`](https://github.com/bartutpc/homebrew-tap) (`v1.3.0`, universal `arm64` + `x86_64` `.dmg`). Users install with:
 
 ```bash
 brew install --cask bartutpc/tap/prizel
 ```
+
+For future releases, after running `packaging/update-manifests.py`, copy the updated `packaging/homebrew/prizel.rb` to `Casks/prizel.rb` in `bartutpc/homebrew-tap`, commit, and push.
 
 > **macOS Gatekeeper note:** Without an Apple Developer ID / notarization certificate (\$99/year), the `.dmg` is unsigned. Users may need to run `xattr -cr "/Applications/Prizel.app"` once before first launch.

@@ -46,13 +46,27 @@
 
 Prebuilt installers and CLI binaries are built via GitHub Actions and published on the [Releases page](https://github.com/bartutpc/prizel/releases):
 
-- **Windows (x64):** NSIS Setup (`.exe`), portable `.zip`, and standalone `prizel-windows-x86_64.exe` CLI
-- **macOS (Universal — Apple Silicon & Intel):** `.dmg` bundle + standalone `prizel-macos-universal` CLI
+- **Windows (x64):** NSIS Setup (`.exe`), portable `.zip` ([Scoop bucket](https://github.com/bartutpc/scoop-bucket)), and standalone `prizel-windows-x86_64.exe` CLI
+- **macOS (Universal — Apple Silicon & Intel):** `.dmg` bundle ([Homebrew tap](https://github.com/bartutpc/homebrew-tap)) + standalone `prizel-macos-universal` CLI
 - **Debian / Ubuntu (x64):** `.deb` package
 - **Fedora / openSUSE (x64):** `.rpm` package
 - **Portable Linux (x64):** `.AppImage` + standalone `prizel-linux-x86_64` CLI
 - **CLI via Cargo (all platforms):** `cargo install prizel-cli` ([crates.io](https://crates.io/crates/prizel-cli))
 - **Arch / CachyOS:** Build locally with the included [`PKGBUILD`](#option-1-native-arch-package-pkgbuild)
+
+### Package Managers
+
+```bash
+# Windows (Scoop)
+scoop bucket add prizel https://github.com/bartutpc/scoop-bucket
+scoop install prizel
+
+# macOS (Homebrew)
+brew install --cask bartutpc/tap/prizel
+
+# CLI on all platforms (crates.io)
+cargo install prizel-cli
+```
 
 Checksums for every release are provided in `SHA256SUMS.txt`.
 
