@@ -277,8 +277,8 @@
               <div class="feature-icon" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
               </div>
-              <h3 data-i18n="f6.title">5 Languages &amp; Dolphin Menu</h3>
-              <p data-i18n="f6.desc">Turkish, English, Spanish, German, and Simplified Chinese UI with auto-detection, Dark/Light themes, and KDE Plasma 6 right-click integration.</p>
+              <h3 data-i18n="f6.title">5 Languages &amp; Right-Click Menus</h3>
+              <p data-i18n="f6.desc">Turkish, English, Spanish, German, and Simplified Chinese UI with Dark/Light themes, plus Dolphin, Nautilus, Thunar, and upcoming Windows Explorer menus.</p>
             </article>
           </div>
         </div>
@@ -427,7 +427,10 @@ sudo pacman -U ./packaging/arch/prizel-*.pkg.tar.zst</code></pre>
               <button type="button" class="copy-btn" id="copy-cli-btn" data-i18n="cli.copy">Copy</button>
             </div>
             <div class="cli-lines">
-              <pre id="cli-code"><span class="cli-comment"># List detected engines and versions</span>
+              <pre id="cli-code"><span class="cli-comment"># Install via crates.io (Rust)</span>
+<span class="cli-prompt">$ </span>cargo install prizel-cli
+
+<span class="cli-comment"># List detected engines and versions</span>
 <span class="cli-prompt">$ </span>prizel engines
 
 <span class="cli-comment"># List all 56 supported formats</span>

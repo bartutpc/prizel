@@ -30,7 +30,9 @@
     "category": "Utility",
     "shortDescription": "Offline-first native file converter (56 formats)",
     "longDescription": "Prizel is an offline-first native desktop and CLI file converter supporting 56 formats across 9 categories, with parallel queueing and built-in PDF tools.",
-    "copyright": "Copyright (c) 2026 Prizel Contributors",
+    "publisher": "Bartu Topçu",
+    "homepage": "https://bartutpc.github.io/prizel/",
+    "copyright": "Copyright (c) 2026 Bartu Topçu",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -40,7 +42,8 @@
     ],
     "windows": {
       "nsis": {
-        "installMode": "both"
+        "installMode": "both",
+        "installerHooks": "nsis/hooks.nsh"
       }
     },
     "linux": {

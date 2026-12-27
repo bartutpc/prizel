@@ -165,9 +165,9 @@
       "f5.title": "Smart Media Controls",
       "f5.desc":
         "Downscale-only image resizing, metadata stripping, same-format JPG/PNG/MP4 processing, 1080p/720p/480p video downscaling, and audio muting.",
-      "f6.title": "5 Languages & Dolphin Menu",
+      "f6.title": "5 Languages & Right-Click Menus",
       "f6.desc":
-        "Turkish, English, Spanish, German, and Simplified Chinese UI with auto-detection, Dark/Light themes, and KDE Plasma 6 right-click integration.",
+        "Turkish, English, Spanish, German, and Simplified Chinese UI with Dark/Light themes, plus Dolphin, Nautilus, Thunar, and upcoming Windows Explorer menus.",
       "formats.title": "56 Formats Across 9 Categories",
       "formats.subtitle":
         "Search or filter every format supported by Prizel — powered by built-in Rust engines and optional local tools.",
@@ -287,9 +287,9 @@
       "f5.title": "Akıllı Medya Kontrolleri",
       "f5.desc":
         "Sadece küçülten görsel boyutlandırma, metadata temizleme, aynı format JPG/PNG/MP4 işleme, 1080p/720p/480p video düşürme ve ses kapatma.",
-      "f6.title": "5 Dil & Dolphin Sağ Tık",
+      "f6.title": "5 Dil & Sağ Tık Menüleri",
       "f6.desc":
-        "Türkçe, İngilizce, İspanyolca, Almanca ve Basitleştirilmiş Çince arayüz, Koyu/Açık tema ve KDE Plasma 6 entegrasyonu.",
+        "Türkçe, İngilizce, İspanyolca, Almanca ve Çince arayüz, Koyu/Açık tema; Dolphin, Nautilus, Thunar ve sonraki sürümde Windows Explorer sağ tık desteği.",
       "formats.title": "9 Kategoride 56 Format",
       "formats.subtitle":
         "Prizel'in desteklediği tüm formatları ara veya filtrele — yerleşik Rust motorları ve isteğe bağlı yerel araçlarla.",
@@ -599,6 +599,7 @@
     if (!copyBtn || !cliCode) return;
 
     const commands = [
+      "cargo install prizel-cli",
       "prizel engines",
       "prizel formats",
       "prizel convert photo.png --to webp --out ./output --quality 90",
