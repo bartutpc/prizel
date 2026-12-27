@@ -1,0 +1,32 @@
+{
+  "version": "1.2.0",
+  "description": "Offline-first native desktop and CLI file converter (56 formats) and local PDF toolkit.",
+  "homepage": "https://github.com/bartutpc/prizel",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/bartutpc/prizel/releases/download/v1.2.0/prizel-windows-x86_64-portable.zip",
+      "hash": "TODO_RUN_UPDATE_MANIFESTS_AFTER_NEXT_RELEASE_WITH_PORTABLE_ZIP"
+    }
+  },
+  "bin": [
+    "prizel.exe"
+  ],
+  "shortcuts": [
+    [
+      "prizel-desktop.exe",
+      "Prizel"
+    ]
+  ],
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/bartutpc/prizel/releases/download/v$version/prizel-windows-x86_64-portable.zip",
+        "hash": {
+          "url": "https://github.com/bartutpc/prizel/releases/download/v$version/SHA256SUMS.txt"
+        }
+      }
+    }
+  }
+}

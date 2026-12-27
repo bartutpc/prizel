@@ -3,13 +3,18 @@ name = "prizel-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Offline-first CLI file converter supporting 56 formats across 9 categories"
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["cli", "converter", "file-converter", "pdf", "offline"]
+categories = ["command-line-utilities", "multimedia", "encoding"]
 
 [[bin]]
 name = "prizel"
 path = "src/main.rs"
 
 [dependencies]
-prizel-core = { path = "../prizel-core" }
+prizel-core = { version = "1.2.0", path = "../prizel-core" }
 clap = { version = "4", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 tokio-util = "0.7"

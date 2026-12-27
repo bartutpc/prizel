@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   build-windows:
-    name: Build Windows (.exe NSIS Setup)
+    name: Build Windows (.exe NSIS + Portable ZIP + CLI)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -44,11 +44,25 @@ jobs:
         working-directory: apps/desktop
         run: npx tauri build --bundles nsis
 
+      - name: Build CLI binary
+        run: cargo build --release --locked -p prizel-cli
+
       - name: Stage release assets
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Copy-Item "target/release/bundle/nsis/*.exe" -Destination "release-assets/"
+          Copy-Item "target/release/prizel.exe" -Destination "release-assets/prizel-windows-x86_64.exe"
+          if (-not (Test-Path "target/release/prizel-desktop.exe")) {
+            throw "Expected target/release/prizel-desktop.exe not found"
+          }
+          Remove-Item -Recurse -Force -Path portable-stage -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path portable-stage | Out-Null
+          Copy-Item "target/release/prizel-desktop.exe" -Destination "portable-stage/prizel-desktop.exe"
+          Copy-Item "target/release/prizel.exe" -Destination "portable-stage/prizel.exe"
+          Copy-Item "LICENSE" -Destination "portable-stage/LICENSE"
+          Compress-Archive -Path "portable-stage/*" -DestinationPath "release-assets/prizel-windows-x86_64-portable.zip" -Force
+          Remove-Item -Recurse -Force -Path portable-stage
           Get-ChildItem release-assets
 
       - name: Upload Windows artifacts
@@ -59,7 +73,7 @@ jobs:
           if-no-files-found: error
 
   build-linux:
-    name: Build Linux (.deb + .AppImage + CLI)
+    name: Build Linux (.deb + .rpm + .AppImage + CLI)
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
@@ -92,11 +106,11 @@ jobs:
         working-directory: apps/desktop
         run: npm ci
 
-      - name: Build .deb and .AppImage bundles
+      - name: Build .deb, .rpm, and .AppImage bundles
         working-directory: apps/desktop
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
-        run: npx tauri build --bundles deb,appimage
+        run: npx tauri build --bundles deb,rpm,appimage
 
       - name: Build CLI binary
         run: cargo build --release --locked -p prizel-cli
@@ -105,6 +119,7 @@ jobs:
         run: |
           mkdir -p release-assets
           cp target/release/bundle/deb/*.deb release-assets/
+          cp target/release/bundle/rpm/*.rpm release-assets/
           cp target/release/bundle/appimage/*.AppImage release-assets/
           cp target/release/prizel release-assets/prizel-linux-x86_64
           ls -lh release-assets

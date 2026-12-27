@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Prizel — Offline-First File Converter &amp; Local PDF Toolkit</title>
+    <meta
+      name="description"
+      content="Free, unlimited, 100% offline desktop and CLI alternative to CloudConvert and iLovePDF. 56 formats, built-in PDF tools, Rust + Tauri v2."
+    />
+    <link rel="canonical" href="https://bartutpc.github.io/prizel/" />
+    <link rel="icon" type="image/svg+xml" href="./assets/prizel.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Prizel" />
+    <meta property="og:title" content="Prizel — Offline-First File Converter &amp; Local PDF Toolkit" />
+    <meta
+      property="og:description"
+      content="Free, unlimited, 100% offline desktop and CLI alternative to CloudConvert and iLovePDF. Your files never leave your machine."
+    />
+    <meta property="og:url" content="https://bartutpc.github.io/prizel/" />
+    <meta property="og:image" content="https://bartutpc.github.io/prizel/assets/social-preview.png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Prizel — Offline-First File Converter &amp; Local PDF Toolkit" />
+    <meta
+      name="twitter:description"
+      content="Free, unlimited, 100% offline desktop and CLI alternative to CloudConvert and iLovePDF. Built with Rust + Tauri v2."
+    />
+    <meta name="twitter:image" content="https://bartutpc.github.io/prizel/assets/social-preview.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="backdrop-glow" aria-hidden="true"></div>
+
+    <header class="site-header">
+      <div class="container nav-inner">
+        <a class="brand" href="#top" aria-label="Prizel Home">
+          <img src="./assets/prizel.svg" alt="Prizel logo" width="30" height="30" />
+          <span>Prizel</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary">
+          <a href="#features" data-i18n="nav.features">Features</a>
+          <a href="#formats" data-i18n="nav.formats">Formats</a>
+          <a href="#showcase" data-i18n="nav.pdf">PDF Tools</a>
+          <a href="#cli" data-i18n="nav.cli">CLI</a>
+          <a href="#download" data-i18n="nav.download">Download</a>
+        </nav>
+
+        <div class="nav-actions">
+          <button type="button" class="pill-btn" id="lang-toggle" aria-label="Switch language">TR</button>
+          <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle theme" title="Toggle theme">
+            <span id="theme-icon" aria-hidden="true">☀</span>
+          </button>
+          <a
+            class="pill-btn"
+            href="https://github.com/bartutpc/prizel"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="container">
+          <div class="version-badge">
+            <span class="badge-dot" aria-hidden="true"></span>
+            <span id="hero-badge-text">v1.2.0 • 100% Offline • MIT</span>
+          </div>
+
+          <h1 data-i18n="hero.title">Convert files &amp; edit PDFs without uploading anything.</h1>
+          <p class="hero-subtitle" data-i18n="hero.subtitle">
+            Prizel is a free, unlimited, 100% offline desktop and CLI alternative to CloudConvert and iLovePDF — built
+            with Rust, Tauri v2, and React 19.
+          </p>
+
+          <div class="hero-cta">
+            <a class="btn btn-primary" id="hero-primary-download" href="#download">
+              <span id="hero-primary-label" data-i18n="hero.downloadDefault">Download Prizel</span>
+            </a>
+            <a
+              class="btn btn-secondary"
+              href="https://github.com/bartutpc/prizel"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="hero.viewGithub"
+            >
+              View on GitHub
+            </a>
+          </div>
+
+          <p class="hero-os-note" id="hero-os-note"></p>
+
+          <div class="trust-row">
+            <span class="trust-item"><span class="trust-check">✓</span> <span data-i18n="trust.noUpload">No cloud uploads</span></span>
+            <span class="trust-item"><span class="trust-check">✓</span> <span data-i18n="trust.noLimits">No file-size or daily limits</span></span>
+            <span class="trust-item"><span class="trust-check">✓</span> <span data-i18n="trust.noAds">No ads or sign-ups</span></span>
+            <span class="trust-item"><span class="trust-check">✓</span> <span data-i18n="trust.sha256">SHA256 verified releases</span></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="showcase">
+        <div class="container">
+          <div class="showcase-card">
+            <div class="showcase-tabs" role="tablist" aria-label="Application screenshots">
+              <button
+                type="button"
+                class="tab-btn active"
+                role="tab"
+                aria-selected="true"
+                aria-controls="panel-convert"
+                data-tab="convert"
+                data-i18n="tabs.convert"
+              >
+                Convert Queue
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                aria-selected="false"
+                aria-controls="panel-pdf"
+                data-tab="pdf"
+                data-i18n="tabs.pdf"
+              >
+                Built-in PDF Tools
+              </button>
+            </div>
+
+            <div class="screenshot-frame" id="panel-convert" role="tabpanel">
+              <img
+                src="./assets/screenshot.png"
+                alt="Prizel desktop conversion queue interface"
+                width="2200"
+                height="1520"
+              />
+            </div>
+
+            <div class="screenshot-frame" id="panel-pdf" role="tabpanel" hidden>
+              <img
+                src="./assets/screenshot-pdf-tools.png"
+                alt="Prizel built-in PDF tools interface"
+                width="2200"
+                height="1520"
+                loading="lazy"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="compare">
+        <div class="container">
+          <div class="section-head">
+            <h2 data-i18n="compare.title">Why Prizel?</h2>
+            <p data-i18n="compare.subtitle">
+              Skip cloud upload queues and complex terminal flags while keeping complete control over your files.
+            </p>
+          </div>
+
+          <div class="table-wrap">
+            <table class="compare-table">
+              <thead>
+                <tr>
+                  <th></th>
+                  <th data-i18n="compare.colOnline">Online Converters</th>
+                  <th data-i18n="compare.colCli">Raw CLI Tools</th>
+                  <th class="col-prizel">Prizel</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td data-i18n="compare.r1Label">Privacy</td>
+                  <td data-i18n="compare.r1Online">Uploaded to remote servers</td>
+                  <td data-i18n="compare.r1Cli">100% local</td>
+                  <td class="col-prizel"><strong data-i18n="compare.r1Prizel">100% local &amp; offline</strong></td>
+                </tr>
+                <tr>
+                  <td data-i18n="compare.r2Label">File size &amp; daily limits</td>
+                  <td data-i18n="compare.r2Online">Capped on free tiers</td>
+                  <td data-i18n="compare.r2Cli">Unlimited</td>
+                  <td class="col-prizel"><strong data-i18n="compare.r2Prizel">Unlimited</strong></td>
+                </tr>
+                <tr>
+                  <td data-i18n="compare.r3Label">Ads &amp; sign-ups</td>
+                  <td data-i18n="compare.r3Online">Often required / ad-supported</td>
+                  <td data-i18n="compare.r3Cli">None</td>
+                  <td class="col-prizel"><strong data-i18n="compare.r3Prizel">None (MIT open source)</strong></td>
+                </tr>
+                <tr>
+                  <td data-i18n="compare.r4Label">Engine setup</td>
+                  <td data-i18n="compare.r4Online">N/A</td>
+                  <td data-i18n="compare.r4Cli">Manual installs &amp; flags</td>
+                  <td class="col-prizel"><strong data-i18n="compare.r4Prizel">Built-in Rust + one-click installer</strong></td>
+                </tr>
+                <tr>
+                  <td data-i18n="compare.r5Label">Batch queue &amp; folders</td>
+                  <td data-i18n="compare.r5Online">Often limited or paid</td>
+                  <td data-i18n="compare.r5Cli">Requires shell scripting</td>
+                  <td class="col-prizel"><strong data-i18n="compare.r5Prizel">Up to 8 parallel jobs &amp; recursive folders</strong></td>
+                </tr>
+                <tr>
+                  <td data-i18n="compare.r6Label">PDF tools</td>
+                  <td data-i18n="compare.r6Online">Uploaded to the cloud</td>
+                  <td data-i18n="compare.r6Cli">Separate tools &amp; commands</td>
+                  <td class="col-prizel"><strong data-i18n="compare.r6Prizel">Local merge, extract, split, rotate, images-to-PDF</strong></td>
+                </tr>
+                <tr>
+                  <td data-i18n="compare.r7Label">Architecture</td>
+                  <td data-i18n="compare.r7Online">Browser tab</td>
+                  <td data-i18n="compare.r7Cli">Terminal only</td>
+                  <td class="col-prizel"><strong data-i18n="compare.r7Prizel">Native Rust + Tauri v2 (no Electron)</strong></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="features">
+        <div class="container">
+          <div class="section-head">
+            <h2 data-i18n="features.title">Built for real offline workflows</h2>
+            <p data-i18n="features.subtitle">
+              Native performance, zero telemetry, and practical tools for documents, images, media, data, and archives.
+            </p>
+          </div>
+
+          <div class="features-grid">
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </div>
+              <h3 data-i18n="f1.title">100% Local &amp; Pure-Rust Core</h3>
+              <p data-i18n="f1.desc">Files never leave your device. Pure-Rust SVG rendering (resvg), data, archive, and PDF operations (lopdf) work out of the box.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              </div>
+              <h3 data-i18n="f2.title">One-Click Engine Installer</h3>
+              <p data-i18n="f2.desc">Install missing tools right inside the app — SHA256-verified portable downloads on Windows and single-prompt pkexec installs on Linux.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+              </div>
+              <h3 data-i18n="f3.title">Built-in PDF Tools</h3>
+              <p data-i18n="f3.desc">Merge PDFs, extract page ranges, split pages individually, rotate 90°/180°/270°, and combine images into a single PDF offline.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/></svg>
+              </div>
+              <h3 data-i18n="f4.title">Bounded Parallel Queue</h3>
+              <p data-i18n="f4.desc">Run up to 8 concurrent jobs with per-job cancellation, real FFmpeg progress, recursive folder drops, and atomic conflict handling.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+              </div>
+              <h3 data-i18n="f5.title">Smart Media Controls</h3>
+              <p data-i18n="f5.desc">Downscale-only image resizing, metadata stripping, same-format JPG/PNG/MP4 processing, 1080p/720p/480p video downscaling, and audio muting.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+              </div>
+              <h3 data-i18n="f6.title">5 Languages &amp; Dolphin Menu</h3>
+              <p data-i18n="f6.desc">Turkish, English, Spanish, German, and Simplified Chinese UI with auto-detection, Dark/Light themes, and KDE Plasma 6 right-click integration.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="formats">
+        <div class="container">
+          <div class="section-head">
+            <h2 data-i18n="formats.title">56 Formats Across 9 Categories</h2>
+            <p data-i18n="formats.subtitle">
+              Search or filter every format supported by Prizel — powered by built-in Rust engines and optional local tools.
+            </p>
+          </div>
+
+          <div class="explorer-card">
+            <div class="explorer-toolbar">
+              <input
+                type="search"
+                id="format-search"
+                class="search-input"
+                placeholder="Search formats (e.g. heic, mkv, pdf, 7z)..."
+                aria-label="Search formats"
+              />
+              <div class="explorer-meta">
+                <span><span class="legend-dot builtin" aria-hidden="true"></span><span data-i18n="formats.legendBuiltin">Built-in Rust</span></span>
+                <span><span class="legend-dot external" aria-hidden="true"></span><span data-i18n="formats.legendExternal">Optional local tool</span></span>
+                <strong id="format-count">56 / 56</strong>
+              </div>
+            </div>
+
+            <div class="filter-bar" id="format-filters" role="group" aria-label="Format categories"></div>
+            <div class="formats-grid" id="formats-grid"></div>
+            <div class="formats-empty" id="formats-empty" hidden data-i18n="formats.empty">No matching formats found.</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="download">
+        <div class="container">
+          <div class="section-head">
+            <h2 data-i18n="download.title">Download Prizel</h2>
+            <p data-i18n="download.subtitle">
+              Prebuilt installers are compiled automatically via GitHub Actions and published with SHA256 checksums.
+            </p>
+          </div>
+
+          <div class="downloads-grid">
+            <article class="download-card" id="card-windows">
+              <div>
+                <div class="download-head">
+                  <div>
+                    <h3>Windows (x64)</h3>
+                    <p class="download-sub" data-i18n="dl.winSub">NSIS Setup installer (.exe)</p>
+                  </div>
+                  <span class="download-tag" id="tag-windows" hidden data-i18n="dl.recommended">Detected</span>
+                </div>
+              </div>
+              <p class="download-note" data-i18n="dl.winNote">
+                Currently unsigned (no code-signing certificate yet), so Windows SmartScreen may show an "Unknown publisher" prompt. Verify via SHA256SUMS.txt or build from source.
+              </p>
+              <div class="download-actions">
+                <a class="btn btn-primary btn-sm" id="btn-windows-exe" href="https://github.com/bartutpc/prizel/releases/latest" target="_blank" rel="noopener noreferrer">
+                  <span data-i18n="dl.winBtn">Download .exe</span>
+                </a>
+                <span class="download-sub" id="size-windows-exe"></span>
+              </div>
+            </article>
+
+            <article class="download-card" id="card-deb">
+              <div>
+                <div class="download-head">
+                  <div>
+                    <h3>Debian / Ubuntu (x64)</h3>
+                    <p class="download-sub" data-i18n="dl.debSub">System package (.deb)</p>
+                  </div>
+                  <span class="download-tag" id="tag-linux" hidden data-i18n="dl.recommended">Detected</span>
+                </div>
+              </div>
+              <div class="download-actions">
+                <a class="btn btn-primary btn-sm" id="btn-linux-deb" href="https://github.com/bartutpc/prizel/releases/latest" target="_blank" rel="noopener noreferrer">
+                  <span data-i18n="dl.debBtn">Download .deb</span>
+                </a>
+                <span class="download-sub" id="size-linux-deb"></span>
+                <a class="btn btn-secondary btn-sm" id="btn-linux-rpm" href="https://github.com/bartutpc/prizel/releases/latest" target="_blank" rel="noopener noreferrer" hidden>
+                  <span>Download .rpm</span>
+                </a>
+              </div>
+            </article>
+
+            <article class="download-card" id="card-appimage">
+              <div>
+                <div class="download-head">
+                  <div>
+                    <h3>Portable Linux (x64)</h3>
+                    <p class="download-sub" data-i18n="dl.appSub">AppImage bundle + standalone CLI binary</p>
+                  </div>
+                </div>
+              </div>
+              <div class="download-actions">
+                <a class="btn btn-primary btn-sm" id="btn-linux-appimage" href="https://github.com/bartutpc/prizel/releases/latest" target="_blank" rel="noopener noreferrer">
+                  <span data-i18n="dl.appBtn">Download .AppImage</span>
+                </a>
+                <span class="download-sub" id="size-linux-appimage"></span>
+                <a class="btn btn-secondary btn-sm" id="btn-linux-cli" href="https://github.com/bartutpc/prizel/releases/latest" target="_blank" rel="noopener noreferrer">
+                  <span data-i18n="dl.cliBtn">Download CLI</span>
+                </a>
+                <span class="download-sub" id="size-linux-cli"></span>
+              </div>
+            </article>
+
+            <article class="download-card" id="card-arch">
+              <div>
+                <div class="download-head">
+                  <div>
+                    <h3>Arch / CachyOS</h3>
+                    <p class="download-sub" data-i18n="dl.archSub">Build locally using the included PKGBUILD</p>
+                  </div>
+                </div>
+              </div>
+              <pre class="code-inline-block"><code>./packaging/arch/build-pkg.sh
+sudo pacman -U ./packaging/arch/prizel-*.pkg.tar.zst</code></pre>
+              <div class="download-actions">
+                <a class="btn btn-secondary btn-sm" href="https://github.com/bartutpc/prizel/tree/main/packaging/arch" target="_blank" rel="noopener noreferrer" data-i18n="dl.archBtn">View PKGBUILD</a>
+              </div>
+            </article>
+          </div>
+
+          <div class="downloads-footer">
+            <a id="link-sha256" href="https://github.com/bartutpc/prizel/releases/latest" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt</a>
+            <a id="link-release-notes" href="https://github.com/bartutpc/prizel/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="dl.releaseNotes">Release notes</a>
+            <a href="https://github.com/bartutpc/prizel/releases" target="_blank" rel="noopener noreferrer" data-i18n="dl.allReleases">All releases</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="cli">
+        <div class="container">
+          <div class="section-head">
+            <h2 data-i18n="cli.title">Fast CLI for Scripts &amp; Power Users</h2>
+            <p data-i18n="cli.subtitle">Same Rust conversion core directly from your terminal.</p>
+          </div>
+
+          <div class="cli-card">
+            <div class="cli-header">
+              <span>terminal — prizel</span>
+              <button type="button" class="copy-btn" id="copy-cli-btn" data-i18n="cli.copy">Copy</button>
+            </div>
+            <div class="cli-lines">
+              <pre id="cli-code"><span class="cli-comment"># List detected engines and versions</span>
+<span class="cli-prompt">$ </span>prizel engines
+
+<span class="cli-comment"># List all 56 supported formats</span>
+<span class="cli-prompt">$ </span>prizel formats
+
+<span class="cli-comment"># Convert files offline</span>
+<span class="cli-prompt">$ </span>prizel convert photo.png --to webp --out ./output --quality 90
+<span class="cli-prompt">$ </span>prizel convert report.docx notes.md --to pdf
+<span class="cli-prompt">$ </span>prizel convert video.mkv --to mp4 --video-quality high</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong style="color: var(--text)">Prizel</strong> ·
+          <span data-i18n="footer.note">MIT License · Zero telemetry, zero external trackers.</span>
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/bartutpc/prizel" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/bartutpc/prizel/releases" target="_blank" rel="noopener noreferrer" data-i18n="footer.releases">Releases</a>
+          <a href="https://github.com/bartutpc/prizel/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+          <a href="https://github.com/bartutpc/prizel/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing</a>
+          <a href="https://github.com/bartutpc/prizel/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a>
+        </div>
+      </div>
+    </footer>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

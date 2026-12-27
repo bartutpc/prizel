@@ -1,0 +1,25 @@
+name: Format or Feature Request
+description: Suggest a new file format, engine integration, or improvement.
+labels: ["enhancement"]
+body:
+  - type: input
+    id: requested
+    attributes:
+      label: Requested Format / Feature
+      placeholder: "e.g., djvu -> pdf, batch image watermarking"
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use Case
+      description: Describe the workflow this would help with and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: engine_idea
+    attributes:
+      label: Offline Engine / Rust Crate Idea
+      description: Optional. Suggest a pure-Rust crate or local CLI tool that can perform this offline.
+    validations:
+      required: false

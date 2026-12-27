@@ -1,10 +1,56 @@
-# Prizel
+<div align="center">
+  <img src="assets/prizel.svg" alt="Prizel logo" width="72" />
+  <h1>Prizel</h1>
+  <p><strong>Free, unlimited, 100% offline desktop &amp; CLI alternative to CloudConvert and iLovePDF.</strong></p>
+  <p>Built with Rust, Tauri v2, React 19, TypeScript, and Tailwind CSS v4 — your files never leave your machine.</p>
 
-Offline-first native desktop and CLI file converter built with **Rust**, **Tauri v2**, **React 19**, **TypeScript**, and **Tailwind CSS v4**.
+  <p>
+    <a href="https://github.com/bartutpc/prizel/releases/latest">
+      <img src="https://img.shields.io/github/v/release/bartutpc/prizel?style=flat-square&label=release" alt="Latest release" />
+    </a>
+    <a href="LICENSE">
+      <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license" />
+    </a>
+    <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-informational?style=flat-square" alt="Platforms: Windows and Linux" />
+    <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%20v2-orange?style=flat-square" alt="Built with Rust and Tauri v2" />
+  </p>
 
-[Türkçe Özet](#türkçe-özet)
+  <p>
+    <a href="#downloads">Downloads</a> ·
+    <a href="#why-prizel">Why Prizel?</a> ·
+    <a href="#features">Features</a> ·
+    <a href="#supported-formats--engines">Supported Formats</a> ·
+    <a href="#cli-usage">CLI</a> ·
+    <a href="#türkçe-özet">Türkçe Özet</a>
+  </p>
+</div>
 
 ![Prizel desktop interface](assets/screenshot.png)
+
+## Why Prizel?
+
+| | Online Converters (iLovePDF, CloudConvert, etc.) | Raw CLI Tools (FFmpeg, Pandoc, LibreOffice) | Prizel |
+| --- | --- | --- | --- |
+| **Privacy** | Files uploaded to third-party servers | 100% local | **100% local & offline** |
+| **File size & daily limits** | Capped on free tiers | Unlimited | **Unlimited** |
+| **Ads & sign-ups** | Often required / ad-supported | None | **None (open source, MIT)** |
+| **Engine setup** | N/A | Manual terminal installs & flags | **Built-in Rust + one-click in-app installer** |
+| **Batch queue & folders** | Often limited or paid | Requires shell scripting | **Bounded parallel queue (up to 8 jobs) & recursive folders** |
+| **Built-in PDF tools** | Uploaded to the cloud | Separate tools & commands | **Local merge, extract, split, rotate, images-to-PDF** |
+| **Footprint / architecture** | Browser tab | Terminal only | **Native Rust + Tauri v2 (no Electron)** |
+
+## Downloads
+
+Prebuilt installers and CLI binaries are built via GitHub Actions and published on the [Releases page](https://github.com/bartutpc/prizel/releases):
+
+- **Windows (x64):** NSIS Setup (`.exe`)
+- **Debian / Ubuntu (x64):** `.deb` package
+- **Portable Linux (x64):** `.AppImage` + standalone `prizel-linux-x86_64` CLI
+- **Arch / CachyOS:** Build locally with the included [`PKGBUILD`](#option-1-native-arch-package-pkgbuild)
+
+Checksums for every release are provided in `SHA256SUMS.txt`.
+
+> **Windows SmartScreen note:** The `.exe` installer is currently unsigned because Prizel does not yet have an open-source code-signing certificate, so Windows SmartScreen may show an "Unknown publisher" warning. You can verify the download against `SHA256SUMS.txt` or build from source.
 
 ## Features
 
@@ -52,16 +98,6 @@ prizel convert report.docx notes.md --to pdf
 prizel convert video.mkv --to mp4 --video-quality high
 ```
 
-## Downloads (Windows / Debian / Ubuntu / AppImage)
-
-Prebuilt installers and CLI binaries are built via GitHub Actions and published on the [Releases page](https://github.com/bartutpc/prizel/releases):
-
-- **Windows (x64):** NSIS Setup (`.exe`)
-- **Debian / Ubuntu (x64):** `.deb` package
-- **Portable Linux (x64):** `.AppImage` + standalone `prizel-linux-x86_64` CLI
-
-Checksums for every release are provided in `SHA256SUMS.txt`.
-
 ## Installation (CachyOS / Arch Linux)
 
 ### Option 1: Native Arch package (`PKGBUILD`)
@@ -108,6 +144,11 @@ npm run tauri dev
 
 Legacy settings and history from `~/.config/com.morpho.app/` are migrated once automatically on first launch to `~/.config/com.prizel.app/` without deleting the old folder.
 
+## Contributing & Security
+
+- Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions, checks, and conventions.
+- Found a vulnerability or have a question about our offline security model? See [SECURITY.md](SECURITY.md).
+
 ## License
 
 [MIT](LICENSE)
@@ -116,7 +157,7 @@ Legacy settings and history from `~/.config/com.morpho.app/` are migrated once a
 
 ## Türkçe Özet
 
-**Prizel**, dosyalarını internet bağlantısı olmadan tamamen kendi bilgisayarında dönüştürmen için **Rust + Tauri v2 + React** ile geliştirilmiş yerel bir masaüstü ve terminal (CLI) uygulamasıdır.
+**Prizel**, CloudConvert ve iLovePDF gibi çevrimiçi araçlara **ücretsiz, sınırsız, reklamsız ve %100 çevrimdışı** bir masaüstü ve terminal (CLI) alternatifidir. **Rust + Tauri v2 + React 19** ile geliştirilmiştir; dosyaların bilgisayarından hiç çıkmaz.
 
 ### Öne Çıkanlar
 - **Uygulama içi tek tıkla motor yöneticisi:** Windows'ta SHA256 doğrulamalı taşınabilir indirme (ve LibreOffice/WinRAR için sessiz `winget`), Linux'ta tek şifre penceresiyle toplu `pkexec` kurulumu, kuyrukta ihtiyaç anında kurulum bildirimi ve yerleşik saf Rust SVG (`resvg`) desteği.
@@ -128,7 +169,7 @@ Legacy settings and history from `~/.config/com.morpho.app/` are migrated once a
 - **Otomatik geçiş:** Eski `com.morpho.app` ayarları ve geçmişi ilk açılışta silinmeden `~/.config/com.prizel.app/` altına bir kez kopyalanır.
 
 ### Kurulum ve Kullanım
-- **Windows (`.exe`), Debian/Ubuntu (`.deb`) ve `.AppImage`:** [GitHub Releases](https://github.com/bartutpc/prizel/releases) sayfasından indirebilirsin (`SHA256SUMS.txt` dahil).
+- **Windows (`.exe`), Debian/Ubuntu (`.deb`) ve `.AppImage`:** [GitHub Releases](https://github.com/bartutpc/prizel/releases) sayfasından indirebilirsin (`SHA256SUMS.txt` dahil). Windows kurulum dosyası şu an kod imzasız olduğu için SmartScreen uyarısı verebilir; indirmeyi `SHA256SUMS.txt` ile doğrulayabilir veya kaynaktan derleyebilirsin.
 - **Arch/CachyOS paket:** `./packaging/arch/build-pkg.sh && sudo pacman -U ./packaging/arch/prizel-1.2.0-1-*.pkg.tar.zst`
 - **Sudo'suz kullanıcı kurulumu:** `cargo build --release -p prizel-desktop -p prizel-cli && ./packaging/linux/install-user-desktop.sh`
 - **CLI örnekleri:** `prizel engines`, `prizel formats`, `prizel convert dosya.png --to webp`

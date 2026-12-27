@@ -1,0 +1,54 @@
+# Maintainer: Prizel Contributors
+pkgname=prizel-bin
+pkgver=1.2.0
+pkgrel=1
+pkgdesc='Offline-first native desktop and CLI file converter (56 formats)'
+arch=('x86_64')
+url='https://github.com/bartutpc/prizel'
+license=('MIT')
+provides=('prizel')
+conflicts=('prizel')
+depends=(
+  'webkit2gtk-4.1'
+  'gtk3'
+  'cairo'
+  'gdk-pixbuf2'
+  'glib2'
+  'hicolor-icon-theme'
+)
+optdepends=(
+  'libreoffice-fresh: Office document, spreadsheet, and presentation conversions (DOCX/DOC/ODT/RTF/XLSX/ODS/XLS/PPTX/ODP/PPT)'
+  'pandoc-cli: EPUB e-book conversions'
+  'poppler: PDF text extraction (pdftotext) and PDF page rendering (pdftoppm)'
+  'ffmpeg: Video, audio, GIF, and ASS subtitle conversions'
+  'libheif: HEIC/HEIF image decoding (heif-convert)'
+  'libavif: AVIF image encoding and decoding (avifenc/avifdec)'
+  'unrar: RAR archive extraction'
+)
+noextract=("prizel-${pkgver}-amd64.deb")
+source_x86_64=(
+  "prizel-${pkgver}-amd64.deb::https://github.com/bartutpc/prizel/releases/download/v${pkgver}/Prizel_${pkgver}_amd64.deb"
+  "prizel-cli-${pkgver}::https://github.com/bartutpc/prizel/releases/download/v${pkgver}/prizel-linux-x86_64"
+  "prizel-convert-${pkgver}.desktop::https://raw.githubusercontent.com/bartutpc/prizel/v${pkgver}/packaging/linux/prizel-convert.desktop"
+  "LICENSE-${pkgver}::https://raw.githubusercontent.com/bartutpc/prizel/v${pkgver}/LICENSE"
+)
+sha256sums_x86_64=(
+  '5060e188a52221769459c0c47be87f6ac88eae8e49ce0d46d3543a8bc637d4c8'
+  '8b727800adcd9bd146b405230868381565e7ff81356749606452bbb12658750d'
+  '44e6c08bd37a3398142b312e2c8167117aebb7ab1a4262dade5a1c16004ba755'
+  'ea92e62ea40c9257200905b4011a74e20774e062beeb4749677141c1a9a6db98'
+)
+
+package() {
+  local data_tar
+  data_tar="$(bsdtar -tf "${srcdir}/prizel-${pkgver}-amd64.deb" | awk '/^(\.\/)?data\.tar\./ {print; exit}')"
+  if [[ -z "${data_tar}" ]]; then
+    echo "Error: data.tar.* not found inside prizel-${pkgver}-amd64.deb" >&2
+    return 1
+  fi
+  bsdtar -O -xf "${srcdir}/prizel-${pkgver}-amd64.deb" "${data_tar}" | bsdtar -C "${pkgdir}" -xf -
+
+  install -Dm755 "${srcdir}/prizel-cli-${pkgver}" "${pkgdir}/usr/bin/prizel"
+  install -Dm755 "${srcdir}/prizel-convert-${pkgver}.desktop" "${pkgdir}/usr/share/kio/servicemenus/prizel-convert.desktop"
+  install -Dm644 "${srcdir}/LICENSE-${pkgver}" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

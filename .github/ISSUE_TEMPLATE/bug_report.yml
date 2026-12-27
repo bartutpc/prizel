@@ -1,0 +1,62 @@
+name: Bug Report
+description: Report a crash, failed conversion, or UI issue in Prizel.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue. Please do not attach private documents or paths containing personal information.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11
+        - Windows 10
+        - Arch / CachyOS
+        - Ubuntu / Debian
+        - Fedora / openSUSE
+        - Other Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Prizel Version
+      placeholder: "1.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: Installation Method
+      options:
+        - Windows NSIS .exe
+        - Debian/Ubuntu .deb
+        - Linux AppImage
+        - Arch PKGBUILD
+        - Source / CLI
+    validations:
+      required: true
+  - type: input
+    id: action
+    attributes:
+      label: Conversion / Action
+      placeholder: "e.g., heic -> jpg or PDF merge"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description & Steps to Reproduce
+      description: What happened, what did you expect, and how can we reproduce it?
+    validations:
+      required: true
+  - type: textarea
+    id: engine_output
+    attributes:
+      label: Engine Output / Error Details
+      description: Paste relevant error messages and the output of `prizel engines` if available.
+      render: text
+    validations:
+      required: false

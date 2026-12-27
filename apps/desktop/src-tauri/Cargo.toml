@@ -3,6 +3,8 @@ name = "prizel-desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Offline-first native desktop file converter built with Rust and Tauri v2"
+repository.workspace = true
 
 [lib]
 name = "prizel_desktop_lib"
