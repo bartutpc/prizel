@@ -13,7 +13,7 @@ import {
   Music,
   Presentation,
 } from "lucide-react";
-import { useMemo, type KeyboardEvent } from "react";
+import { useMemo, type KeyboardEvent, type MouseEvent } from "react";
 import { useI18n, type TranslationKey } from "../i18n";
 import { FORMAT_CATALOG, type FormatCategory } from "../lib/tauri";
 
@@ -59,12 +59,17 @@ export function DropZone({
     return map;
   }, []);
 
-  const handleContainerClick = () => {
-    if (!disabled) onPickFiles();
+  const handleContainerClick = (event: MouseEvent<HTMLElement>) => {
+    if (disabled) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("button, a, input, select, textarea, [role='dialog']")) {
+      return;
+    }
+    onPickFiles();
   };
 
   const handleContainerKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (disabled) return;
+    if (disabled || event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onPickFiles();

@@ -183,7 +183,9 @@ impl ConfigStore {
             PrizelError::InvalidInput(format!("Ayarlar JSON olarak serileştirilemedi: {err}"))
         })?;
 
-        let tmp_path = self.config_dir.join("config.json.tmp");
+        let tmp_path = self
+            .config_dir
+            .join(format!("config.{}.tmp", uuid::Uuid::new_v4()));
         fs::write(&tmp_path, serialized.as_bytes()).map_err(|source| PrizelError::Io {
             path: tmp_path.display().to_string(),
             source,

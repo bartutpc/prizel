@@ -165,6 +165,7 @@ export function SettingsPanel({
   const [guidePlatform, setGuidePlatform] = useState<HostPlatform>(hostPlatform);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
   const [widthDraft, setWidthDraft] = useState(
     config.image_max_width !== null ? String(config.image_max_width) : "",
   );
@@ -189,7 +190,9 @@ export function SettingsPanel({
   }, [confirmUninstallId]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
@@ -303,8 +306,11 @@ export function SettingsPanel({
 
   const handleCleanup = async () => {
     const count = await onCleanupTemp();
+    if (!mountedRef.current) return;
     setCleanupCount(count);
-    window.setTimeout(() => setCleanupCount(null), 3000);
+    window.setTimeout(() => {
+      if (mountedRef.current) setCleanupCount(null);
+    }, 3000);
   };
 
   return (
@@ -1234,11 +1240,17 @@ export function SettingsPanel({
                 setUpdateError(null);
                 setUpdateResult(null);
                 void checkForUpdates()
-                  .then((res) => setUpdateResult(res))
-                  .catch((err: unknown) => {
-                    setUpdateError(err instanceof Error ? err.message : String(err));
+                  .then((res) => {
+                    if (mountedRef.current) setUpdateResult(res);
                   })
-                  .finally(() => setCheckingUpdate(false));
+                  .catch((err: unknown) => {
+                    if (mountedRef.current) {
+                      setUpdateError(err instanceof Error ? err.message : String(err));
+                    }
+                  })
+                  .finally(() => {
+                    if (mountedRef.current) setCheckingUpdate(false);
+                  });
               }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-800 transition hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
             >

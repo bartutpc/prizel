@@ -33,10 +33,11 @@ use tauri_plugin_opener::OpenerExt;
 use tokio_util::sync::CancellationToken;
 
 struct AppState {
-    engines: Mutex<EngineRegistry>,
+    engines: Arc<Mutex<EngineRegistry>>,
     managed_engines_dir: Option<PathBuf>,
     config_store: ConfigStore,
-    config: Mutex<AppConfig>,
+    config: Arc<Mutex<AppConfig>>,
+    config_io_lock: Arc<Mutex<()>>,
     history_store: Arc<Mutex<HistoryStore>>,
     active_queue: Arc<Mutex<Option<QueueController>>>,
     active_engine_install: Arc<Mutex<Option<CancellationToken>>>,
@@ -61,17 +62,27 @@ fn get_engines(state: State<'_, AppState>) -> Vec<EngineInfo> {
 }
 
 #[tauri::command]
-fn get_host_platform() -> HostPlatform {
-    detect_host_platform()
+async fn get_host_platform() -> HostPlatform {
+    tokio::task::spawn_blocking(detect_host_platform)
+        .await
+        .unwrap_or(HostPlatform::LinuxOther)
 }
 
 #[tauri::command]
-fn refresh_engines(state: State<'_, AppState>) -> Vec<EngineInfo> {
-    let fresh = EngineRegistry::detect_all_with_managed_dir(state.managed_engines_dir.as_deref());
-    let list = fresh.list().to_vec();
-    let mut guard = state.engines.lock().expect("engines lock");
-    *guard = fresh;
-    list
+async fn refresh_engines(state: State<'_, AppState>) -> Result<Vec<EngineInfo>, ErrorPayload> {
+    let managed_dir = state.managed_engines_dir.clone();
+    let engines = Arc::clone(&state.engines);
+    tokio::task::spawn_blocking(move || {
+        let fresh = EngineRegistry::detect_all_with_managed_dir(managed_dir.as_deref());
+        let list = fresh.list().to_vec();
+        let mut guard = engines.lock().expect("engines lock");
+        *guard = fresh;
+        list
+    })
+    .await
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })
 }
 
 #[cfg(desktop)]
@@ -135,12 +146,19 @@ async fn install_engines(
         *active = None;
     }
 
-    let fresh = EngineRegistry::detect_all_with_managed_dir(Some(&managed_dir));
-    let list = fresh.list().to_vec();
-    {
-        let mut guard = state.engines.lock().expect("engines lock");
+    let detect_dir = managed_dir.clone();
+    let engines_lock = Arc::clone(&state.engines);
+    let list = tokio::task::spawn_blocking(move || {
+        let fresh = EngineRegistry::detect_all_with_managed_dir(Some(&detect_dir));
+        let list = fresh.list().to_vec();
+        let mut guard = engines_lock.lock().expect("engines lock");
         *guard = fresh;
-    }
+        list
+    })
+    .await
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })?;
     let _ = app.emit("engines:updated", &list);
 
     match install_result {
@@ -184,12 +202,19 @@ async fn uninstall_managed_engine(
     })?
     .map_err(|detail| ErrorPayload::InvalidInput { detail })?;
 
-    let fresh = EngineRegistry::detect_all_with_managed_dir(Some(&managed_dir));
-    let list = fresh.list().to_vec();
-    {
-        let mut guard = state.engines.lock().expect("engines lock");
+    let detect_dir = managed_dir.clone();
+    let engines_lock = Arc::clone(&state.engines);
+    let list = tokio::task::spawn_blocking(move || {
+        let fresh = EngineRegistry::detect_all_with_managed_dir(Some(&detect_dir));
+        let list = fresh.list().to_vec();
+        let mut guard = engines_lock.lock().expect("engines lock");
         *guard = fresh;
-    }
+        list
+    })
+    .await
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })?;
     let _ = app.emit("engines:updated", &list);
     Ok(list)
 }
@@ -201,26 +226,43 @@ fn get_config(state: State<'_, AppState>) -> AppConfig {
 }
 
 #[tauri::command]
-fn save_config(state: State<'_, AppState>, config: AppConfig) -> Result<AppConfig, ErrorPayload> {
-    let saved = state
-        .config_store
-        .save(&config)
-        .map_err(|err| err.to_payload())?;
-    let mut guard = state.config.lock().expect("config lock");
-    *guard = saved.clone();
-    Ok(saved)
+async fn save_config(
+    state: State<'_, AppState>,
+    config: AppConfig,
+) -> Result<AppConfig, ErrorPayload> {
+    let store = state.config_store.clone();
+    let cfg_lock = Arc::clone(&state.config);
+    let io_lock = Arc::clone(&state.config_io_lock);
+    tokio::task::spawn_blocking(move || {
+        let _io = io_lock.lock().expect("config io lock");
+        let saved = store.save(&config).map_err(|err| err.to_payload())?;
+        let mut guard = cfg_lock.lock().expect("config lock");
+        *guard = saved.clone();
+        Ok(saved)
+    })
+    .await
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })?
 }
 
 #[tauri::command]
-fn reset_config(state: State<'_, AppState>) -> Result<AppConfig, ErrorPayload> {
-    let defaults = AppConfig::default();
-    let saved = state
-        .config_store
-        .save(&defaults)
-        .map_err(|err| err.to_payload())?;
-    let mut guard = state.config.lock().expect("config lock");
-    *guard = saved.clone();
-    Ok(saved)
+async fn reset_config(state: State<'_, AppState>) -> Result<AppConfig, ErrorPayload> {
+    let store = state.config_store.clone();
+    let cfg_lock = Arc::clone(&state.config);
+    let io_lock = Arc::clone(&state.config_io_lock);
+    tokio::task::spawn_blocking(move || {
+        let _io = io_lock.lock().expect("config io lock");
+        let defaults = AppConfig::default();
+        let saved = store.save(&defaults).map_err(|err| err.to_payload())?;
+        let mut guard = cfg_lock.lock().expect("config lock");
+        *guard = saved.clone();
+        Ok(saved)
+    })
+    .await
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })?
 }
 
 #[tauri::command]
@@ -229,29 +271,54 @@ fn get_config_path(state: State<'_, AppState>) -> String {
 }
 
 #[tauri::command]
-fn get_history(state: State<'_, AppState>) -> Vec<HistoryEntry> {
-    let guard = state.history_store.lock().expect("history lock");
-    guard.load()
+async fn get_history(state: State<'_, AppState>) -> Result<Vec<HistoryEntry>, ErrorPayload> {
+    let history_store = Arc::clone(&state.history_store);
+    tokio::task::spawn_blocking(move || {
+        let guard = history_store.lock().expect("history lock");
+        guard.load()
+    })
+    .await
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })
 }
 
 #[tauri::command]
-fn remove_history_item(
+async fn remove_history_item(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<Vec<HistoryEntry>, ErrorPayload> {
-    let guard = state.history_store.lock().expect("history lock");
-    guard.remove(&id).map_err(|err| err.to_payload())
+    let history_store = Arc::clone(&state.history_store);
+    tokio::task::spawn_blocking(move || {
+        let guard = history_store.lock().expect("history lock");
+        guard.remove(&id).map_err(|err| err.to_payload())
+    })
+    .await
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })?
 }
 
 #[tauri::command]
-fn clear_history(state: State<'_, AppState>) -> Result<(), ErrorPayload> {
-    let guard = state.history_store.lock().expect("history lock");
-    guard.clear().map_err(|err| err.to_payload())
+async fn clear_history(state: State<'_, AppState>) -> Result<(), ErrorPayload> {
+    let history_store = Arc::clone(&state.history_store);
+    tokio::task::spawn_blocking(move || {
+        let guard = history_store.lock().expect("history lock");
+        guard.clear().map_err(|err| err.to_payload())
+    })
+    .await
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })?
 }
 
 #[tauri::command]
-fn cleanup_temp() -> usize {
-    cleanup_stale_temp_dirs()
+async fn cleanup_temp() -> Result<usize, ErrorPayload> {
+    tokio::task::spawn_blocking(cleanup_stale_temp_dirs)
+        .await
+        .map_err(|err| ErrorPayload::InvalidInput {
+            detail: err.to_string(),
+        })
 }
 
 #[tauri::command]
@@ -527,12 +594,21 @@ struct ExpandedInspectResult {
 }
 
 #[tauri::command]
-fn inspect_files(paths: Vec<String>, state: State<'_, AppState>) -> Vec<InspectedFile> {
+async fn inspect_files(
+    paths: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<InspectedFile>, ErrorPayload> {
     let engines = state.engines.lock().expect("engines lock").clone();
-    paths
-        .into_iter()
-        .map(|p| inspect_file(&PathBuf::from(p), &engines))
-        .collect()
+    tokio::task::spawn_blocking(move || {
+        paths
+            .into_iter()
+            .map(|p| inspect_file(&PathBuf::from(p), &engines))
+            .collect()
+    })
+    .await
+    .map_err(|err| ErrorPayload::InvalidInput {
+        detail: err.to_string(),
+    })
 }
 
 #[tauri::command]
@@ -694,12 +770,18 @@ fn cancel_all(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-fn reveal_file(app: AppHandle, path: String) -> Result<(), ErrorPayload> {
-    app.opener()
-        .reveal_item_in_dir(PathBuf::from(path))
-        .map_err(|err| ErrorPayload::RevealFailed {
-            detail: err.to_string(),
-        })
+async fn reveal_file(app: AppHandle, path: String) -> Result<(), ErrorPayload> {
+    tokio::task::spawn_blocking(move || {
+        app.opener()
+            .reveal_item_in_dir(PathBuf::from(path))
+            .map_err(|err| ErrorPayload::RevealFailed {
+                detail: err.to_string(),
+            })
+    })
+    .await
+    .map_err(|err| ErrorPayload::RevealFailed {
+        detail: err.to_string(),
+    })?
 }
 
 #[tauri::command]
@@ -811,10 +893,11 @@ pub fn run() {
                 EngineRegistry::detect_all_with_managed_dir(managed_engines_dir.as_deref());
 
             app.manage(AppState {
-                engines: Mutex::new(engines),
+                engines: Arc::new(Mutex::new(engines)),
                 managed_engines_dir,
                 config_store,
-                config: Mutex::new(config),
+                config: Arc::new(Mutex::new(config)),
+                config_io_lock: Arc::new(Mutex::new(())),
                 history_store,
                 active_queue: Arc::new(Mutex::new(None)),
                 active_engine_install: Arc::new(Mutex::new(None)),

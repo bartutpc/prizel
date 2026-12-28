@@ -145,12 +145,21 @@ export default function App() {
   const mountedRef = useRef(true);
   const i18nRef = useRef({ t, formatError });
   const activeTabRef = useRef<AppTab>("convert");
+  const mainRef = useRef<HTMLElement | null>(null);
+  const catalogOpenRef = useRef(false);
+  const configRef = useRef<AppConfig>(DEFAULT_CONFIG);
+  const configSaveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const configSeqRef = useRef(0);
+  const dialogOpenRef = useRef(false);
+  const refreshingEnginesRef = useRef(false);
   const pdfDropHandlerRef = useRef<((paths: string[]) => void) | null>(null);
 
   rowsRef.current = rows;
   queueRunningRef.current = queueRunning;
   i18nRef.current = { t, formatError };
   activeTabRef.current = activeTab;
+  catalogOpenRef.current = catalogOpen;
+  configRef.current = config;
 
   const registerPdfDropHandler = useCallback(
     (handler: ((paths: string[]) => void) | null) => {
@@ -162,6 +171,12 @@ export default function App() {
   useEffect(() => {
     setLanguage(config.language);
   }, [config.language, setLanguage]);
+
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+  }, [activeTab]);
 
   const dismissToast = useCallback((id: string) => {
     const timer = toastTimers.current.get(id);
@@ -417,24 +432,40 @@ export default function App() {
   }, [runRows]);
 
   const handlePickFiles = useCallback(async () => {
-    const selected = await pickFiles({
-      title: t("dialogs.pickFilesTitle"),
-      allSupported: t("dialogs.filterAllSupported"),
-      documents: t("dialogs.filterDocuments"),
-      office: t("dialogs.filterOffice"),
-      images: t("dialogs.filterImages"),
-      video: t("dialogs.filterVideo"),
-      audio: t("dialogs.filterAudio"),
-      subtitles: t("dialogs.filterSubtitles"),
-      dataArchive: t("dialogs.filterDataArchive"),
-      allFiles: t("dialogs.filterAllFiles"),
-    });
-    await addPaths(selected);
+    if (catalogOpenRef.current || dialogOpenRef.current) return;
+    dialogOpenRef.current = true;
+    try {
+      const selected = await pickFiles({
+        title: t("dialogs.pickFilesTitle"),
+        allSupported: t("dialogs.filterAllSupported"),
+        documents: t("dialogs.filterDocuments"),
+        office: t("dialogs.filterOffice"),
+        images: t("dialogs.filterImages"),
+        video: t("dialogs.filterVideo"),
+        audio: t("dialogs.filterAudio"),
+        subtitles: t("dialogs.filterSubtitles"),
+        dataArchive: t("dialogs.filterDataArchive"),
+        allFiles: t("dialogs.filterAllFiles"),
+      });
+      await addPaths(selected);
+    } catch {
+      // Ignore cancelled or failed native dialog calls
+    } finally {
+      dialogOpenRef.current = false;
+    }
   }, [addPaths, t]);
 
   const handlePickFolders = useCallback(async () => {
-    const selected = await pickInputFolders(t("dialogs.pickFoldersTitle"));
-    await addPaths(selected);
+    if (catalogOpenRef.current || dialogOpenRef.current) return;
+    dialogOpenRef.current = true;
+    try {
+      const selected = await pickInputFolders(t("dialogs.pickFoldersTitle"));
+      await addPaths(selected);
+    } catch {
+      // Ignore cancelled or failed native dialog calls
+    } finally {
+      dialogOpenRef.current = false;
+    }
   }, [addPaths, t]);
 
   useEffect(() => {
@@ -502,6 +533,7 @@ export default function App() {
 
     void getConfig().then((loaded) => {
       if (!active) return;
+      configRef.current = loaded;
       setConfig(loaded);
       setOutputDir(loaded.default_output_dir);
     });
@@ -647,6 +679,7 @@ export default function App() {
   // Global keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (catalogOpenRef.current) return;
       const mod = event.ctrlKey || event.metaKey;
       if (!mod) return;
 
@@ -689,47 +722,89 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handlePickFiles, handleStart]);
 
-  const handleUpdateConfig = async (patch: Partial<AppConfig>) => {
-    const next = { ...config, ...patch };
+  const handleUpdateConfig = (patch: Partial<AppConfig>) => {
+    const next = { ...configRef.current, ...patch };
+    configRef.current = next;
     setConfig(next);
     if ("default_output_dir" in patch) {
       setOutputDir(patch.default_output_dir ?? null);
     }
-    try {
-      const saved = await saveConfig(next);
-      setConfig(saved);
-      flashSaved();
-    } catch (err) {
-      pushToast("error", t("toasts.configSaveError"), formatError(err));
-    }
+    const seq = ++configSeqRef.current;
+    configSaveChainRef.current = configSaveChainRef.current
+      .catch(() => {})
+      .then(async () => {
+        try {
+          const saved = await saveConfig(next);
+          if (!mountedRef.current) return;
+          if (seq === configSeqRef.current) {
+            configRef.current = saved;
+            setConfig(saved);
+            flashSaved();
+          }
+        } catch (err) {
+          if (mountedRef.current) {
+            pushToast(
+              "error",
+              i18nRef.current.t("toasts.configSaveError"),
+              i18nRef.current.formatError(err),
+            );
+          }
+        }
+      });
   };
 
   const handleCycleTheme = () => {
-    const idx = THEME_CYCLE.indexOf(config.theme);
+    const idx = THEME_CYCLE.indexOf(configRef.current.theme);
     const nextTheme = THEME_CYCLE[(idx + 1) % THEME_CYCLE.length];
-    void handleUpdateConfig({ theme: nextTheme });
+    handleUpdateConfig({ theme: nextTheme });
   };
 
-  const handleResetDefaults = async () => {
-    try {
-      const saved = await resetConfig();
-      setConfig(saved);
-      setOutputDir(saved.default_output_dir);
-      flashSaved();
-      pushToast("success", t("toasts.configResetSuccess"));
-    } catch (err) {
-      pushToast("error", t("toasts.configResetError"), formatError(err));
-    }
+  const handleResetDefaults = () => {
+    const seq = ++configSeqRef.current;
+    configSaveChainRef.current = configSaveChainRef.current
+      .catch(() => {})
+      .then(async () => {
+        try {
+          const saved = await resetConfig();
+          if (!mountedRef.current) return;
+          if (seq === configSeqRef.current) {
+            configRef.current = saved;
+            setConfig(saved);
+            setOutputDir(saved.default_output_dir);
+            flashSaved();
+            pushToast("success", i18nRef.current.t("toasts.configResetSuccess"));
+          }
+        } catch (err) {
+          if (mountedRef.current) {
+            pushToast(
+              "error",
+              i18nRef.current.t("toasts.configResetError"),
+              i18nRef.current.formatError(err),
+            );
+          }
+        }
+      });
   };
 
   const handleRefreshEngines = async () => {
+    if (refreshingEnginesRef.current) return;
+    refreshingEnginesRef.current = true;
     setRefreshingEngines(true);
     try {
       const fresh = await refreshEngines();
       await syncAfterEngineChange(fresh);
-      pushToast("info", t("toasts.enginesRefreshed"));
+      if (mountedRef.current) {
+        pushToast("info", t("toasts.enginesRefreshed"));
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        pushToast("error", t("settings.rescan"), formatError(err));
+      }
     } finally {
-      setRefreshingEngines(false);
+      refreshingEnginesRef.current = false;
+      if (mountedRef.current) {
+        setRefreshingEngines(false);
+      }
     }
   };
 
@@ -895,24 +970,46 @@ export default function App() {
   };
 
   const handleCleanupTemp = async (): Promise<number> => {
-    const count = await cleanupTemp();
-    pushToast(
-      "info",
-      count > 0
-        ? t("settings.cleanupDone", { count })
-        : t("settings.cleanupNone"),
-    );
-    return count;
+    try {
+      const count = await cleanupTemp();
+      if (mountedRef.current) {
+        pushToast(
+          "info",
+          count > 0
+            ? t("settings.cleanupDone", { count })
+            : t("settings.cleanupNone"),
+        );
+      }
+      return count;
+    } catch {
+      return 0;
+    }
   };
 
   const handlePickOutputDir = async () => {
-    const dir = await pickOutputDir(t("dialogs.pickOutputDirTitle"));
-    if (dir) setOutputDir(dir);
+    if (dialogOpenRef.current) return;
+    dialogOpenRef.current = true;
+    try {
+      const dir = await pickOutputDir(t("dialogs.pickOutputDirTitle"));
+      if (dir) setOutputDir(dir);
+    } catch {
+      // Ignore cancelled or failed native dialog calls
+    } finally {
+      dialogOpenRef.current = false;
+    }
   };
 
   const handlePickDefaultOutputDir = async () => {
-    const dir = await pickOutputDir(t("dialogs.pickOutputDirTitle"));
-    if (dir) await handleUpdateConfig({ default_output_dir: dir });
+    if (dialogOpenRef.current) return;
+    dialogOpenRef.current = true;
+    try {
+      const dir = await pickOutputDir(t("dialogs.pickOutputDirTitle"));
+      if (dir) handleUpdateConfig({ default_output_dir: dir });
+    } catch {
+      // Ignore cancelled or failed native dialog calls
+    } finally {
+      dialogOpenRef.current = false;
+    }
   };
 
   const handleReveal = (path: string) => {
@@ -924,6 +1021,10 @@ export default function App() {
   const handleOpenCatalog = useCallback((category: FormatCategory | "all" = "all") => {
     setCatalogCategory(category);
     setCatalogOpen(true);
+  }, []);
+
+  const handleCloseCatalog = useCallback(() => {
+    setCatalogOpen(false);
   }, []);
 
   const handleRequeueFromHistory = useCallback(
@@ -1004,7 +1105,12 @@ export default function App() {
   const runnableCount = rows.filter(isRowRunnable).length;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-zinc-50 text-zinc-900 dark:bg-[#09090b] dark:text-zinc-100 md:flex-row">
+    <div
+      aria-hidden={catalogOpen || undefined}
+      className={`flex h-screen flex-col overflow-hidden bg-zinc-50 text-zinc-900 dark:bg-[#09090b] dark:text-zinc-100 md:flex-row ${
+        catalogOpen ? "pointer-events-none select-none" : ""
+      }`}
+    >
       <Sidebar
         activeTab={activeTab}
         queueCount={rows.length}
@@ -1016,7 +1122,11 @@ export default function App() {
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <main className="flex flex-1 flex-col overflow-y-auto px-4 py-5 pb-20 sm:px-7 md:pb-6">
+        <main
+          key={activeTab}
+          ref={mainRef}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5 pb-20 sm:px-7 md:pb-6"
+        >
           <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col">
             {activeTab === "convert" && (
               <>
@@ -1318,7 +1428,7 @@ export default function App() {
         open={catalogOpen}
         initialCategory={catalogCategory}
         engines={engines}
-        onClose={() => setCatalogOpen(false)}
+        onClose={handleCloseCatalog}
       />
       <DragOverlay
         visible={dragging}

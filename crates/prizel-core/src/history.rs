@@ -133,7 +133,9 @@ impl HistoryStore {
             PrizelError::InvalidInput(format!("Geçmiş JSON olarak serileştirilemedi: {err}"))
         })?;
 
-        let tmp_path = self.data_dir.join("history.json.tmp");
+        let tmp_path = self
+            .data_dir
+            .join(format!("history.{}.tmp", Uuid::new_v4()));
         fs::write(&tmp_path, serialized.as_bytes()).map_err(|source| PrizelError::Io {
             path: tmp_path.display().to_string(),
             source,
