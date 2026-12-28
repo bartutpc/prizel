@@ -1,6 +1,6 @@
 cask "prizel" do
-  version "1.3.0"
-  sha256 "ac0649eab7eadab78b0409b44a88f96f6064f6e9fc44585d4c5a81deca54c00f"
+  version "1.3.1"
+  sha256 "d0c56265f77ad0ccbc8c900802f2041f9c3136ddfabec5667da66740ecc3342e"
   url "https://github.com/bartutpc/prizel/releases/download/v#{version}/Prizel_#{version}_universal.dmg"
   name "Prizel"
   desc "Offline-first native desktop and CLI file converter (56 formats) and local PDF toolkit"

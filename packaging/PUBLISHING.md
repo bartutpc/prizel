@@ -51,7 +51,7 @@ winget validate --manifest packaging\winget\manifests\b\bartutpc\Prizel\1.2.0
 
 ## 3. Scoop (Windows Portable)
 
-The official Scoop bucket is live at [`bartutpc/scoop-bucket`](https://github.com/bartutpc/scoop-bucket) (`v1.3.0`). Users install with:
+The official Scoop bucket is live at [`bartutpc/scoop-bucket`](https://github.com/bartutpc/scoop-bucket) (`v1.3.1`). Users install with:
 
 ```powershell
 scoop bucket add prizel https://github.com/bartutpc/scoop-bucket
@@ -81,7 +81,7 @@ cargo install prizel-cli
 
 ## 5. Homebrew Cask (macOS Universal)
 
-The official Homebrew tap is live at [`bartutpc/homebrew-tap`](https://github.com/bartutpc/homebrew-tap) (`v1.3.0`, universal `arm64` + `x86_64` `.dmg`). Users install with:
+The official Homebrew tap is live at [`bartutpc/homebrew-tap`](https://github.com/bartutpc/homebrew-tap) (`v1.3.1`, universal `arm64` + `x86_64` `.dmg`). Users install with:
 
 ```bash
 brew install --cask bartutpc/tap/prizel

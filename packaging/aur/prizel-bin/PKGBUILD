@@ -1,6 +1,6 @@
 # Maintainer: Prizel Contributors
 pkgname=prizel-bin
-pkgver=1.3.0
+pkgver=1.3.1
 pkgrel=1
 pkgdesc='Offline-first native desktop and CLI file converter (56 formats)'
 arch=('x86_64')
@@ -33,8 +33,8 @@ source_x86_64=(
   "LICENSE-${pkgver}::https://raw.githubusercontent.com/bartutpc/prizel/v${pkgver}/LICENSE"
 )
 sha256sums_x86_64=(
-  '0bdb10ed12a3bacfa88b6929a9626c42d57299031de4bd83924153f3e9aaff9d'
-  '9350161966a31bd50614f34fefebf29463a2332bd824950b88c060fb32ba9e74'
+  '40d0b001415243ec8ecf74ac23e73ed1cccef3bd8502532e1fd665fbf35285f1'
+  '66aace4bbeba648d0ca445e43af6bfc629ca317ab751057d83c35617b41e6a71'
   '44e6c08bd37a3398142b312e2c8167117aebb7ab1a4262dade5a1c16004ba755'
   'a7d5a2d5e8753f215ae97217bb9fe58f0261484e4ab17b2505208208e513cd08'
 )
