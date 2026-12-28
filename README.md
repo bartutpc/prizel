@@ -132,7 +132,7 @@ prizel convert video.mkv --to mp4 --video-quality high
 
 ```bash
 ./packaging/arch/build-pkg.sh
-sudo pacman -U ./packaging/arch/prizel-1.3.0-1-*.pkg.tar.zst
+sudo pacman -U ./packaging/arch/prizel-1.3.1-1-*.pkg.tar.zst
 ```
 
 All external conversion tools (`libreoffice-fresh`, `pandoc-cli`, `poppler`, `ffmpeg`, `libheif`, `libavif`, `unrar`) are listed as `optdepends` — Prizel runs with its built-in Rust engines even if none of them are installed.
@@ -197,7 +197,7 @@ npm run tauri dev
 ### Kurulum ve Kullanım
 - **Windows (`.exe`, portable `.zip`, CLI), macOS Universal (`.dmg`, CLI), Debian/Ubuntu (`.deb`), Fedora/openSUSE (`.rpm`) ve `.AppImage`:** [GitHub Releases](https://github.com/bartutpc/prizel/releases) sayfasından indirebilirsin (`SHA256SUMS.txt` dahil). Windows `.exe` SmartScreen uyarısı gösterebilir; macOS `.dmg` imzasız olduğu için ilk açılışta `xattr -cr "/Applications/Prizel.app"` gerekebilir.
 - **CLI (`crates.io`):** `cargo install prizel-cli`
-- **Arch/CachyOS paket:** `./packaging/arch/build-pkg.sh && sudo pacman -U ./packaging/arch/prizel-1.3.0-1-*.pkg.tar.zst`
+- **Arch/CachyOS paket:** `./packaging/arch/build-pkg.sh && sudo pacman -U ./packaging/arch/prizel-1.3.1-1-*.pkg.tar.zst`
 - **Sudo'suz kullanıcı kurulumu:** `cargo build --release -p prizel-desktop -p prizel-cli && ./packaging/linux/install-user-desktop.sh`
 - **CLI örnekleri:** `prizel engines`, `prizel formats`, `prizel convert dosya.png --to webp`
 

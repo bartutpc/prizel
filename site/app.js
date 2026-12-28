@@ -4,7 +4,7 @@
   const REPO_URL = "https://github.com/bartutpc/prizel";
   const LATEST_RELEASE_URL = `${REPO_URL}/releases/latest`;
   const API_LATEST_URL = "https://api.github.com/repos/bartutpc/prizel/releases/latest";
-  const FALLBACK_VERSION = "v1.3.0";
+  const FALLBACK_VERSION = "v1.3.1";
 
   // Exact 56 formats across 9 categories matching README.md
   const FORMATS = [

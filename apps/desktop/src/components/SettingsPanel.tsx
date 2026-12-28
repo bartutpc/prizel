@@ -241,7 +241,7 @@ export function SettingsPanel({
   );
 
   const appVersion =
-    engines.find((e) => e.id === "native_rust")?.version ?? "1.3.0";
+    engines.find((e) => e.id === "native_rust")?.version ?? "1.3.1";
 
   const missingEngines = useMemo(
     () => engines.filter((e) => !e.available && e.id !== "native_rust"),
