@@ -40,21 +40,68 @@ pub fn convert_subtitle_sync(
     })
 }
 
+fn split_blocks(input: &str) -> Vec<Vec<&str>> {
+    let mut blocks = Vec::new();
+    let mut current = Vec::new();
+
+    for raw_line in input.lines() {
+        let line = raw_line.trim_end();
+        if line.trim().is_empty() {
+            if !current.is_empty() {
+                blocks.push(std::mem::take(&mut current));
+            }
+        } else {
+            current.push(line);
+        }
+    }
+
+    if !current.is_empty() {
+        blocks.push(current);
+    }
+
+    blocks
+}
+
+fn matches_vtt_keyword(line: &str, keyword: &str) -> bool {
+    line.strip_prefix(keyword)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(' ') || rest.starts_with('\t'))
+}
+
+fn is_timestamp_token(token: &str) -> bool {
+    let (hms, frac_ok) = match token.split_once(['.', ',']) {
+        Some((hms, frac)) => (hms, !frac.is_empty() && frac.bytes().all(|b| b.is_ascii_digit())),
+        None => (token, true),
+    };
+    if !frac_ok {
+        return false;
+    }
+
+    let mut count = 0usize;
+    for part in hms.split(':') {
+        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        count += 1;
+    }
+    count == 2 || count == 3
+}
+
+fn parse_vtt_timing(line: &str) -> Option<(&str, &str)> {
+    let (start_raw, rest) = line.split_once("-->")?;
+    let start = start_raw.trim();
+    let end = rest.split_whitespace().next()?;
+    if is_timestamp_token(start) && is_timestamp_token(end) {
+        Some((start, end))
+    } else {
+        None
+    }
+}
+
 fn srt_to_vtt(input: &str) -> String {
     let mut out = String::from("WEBVTT\n\n");
-    let blocks: Vec<&str> = input.split("\n\n").collect();
     let mut cue_count = 0usize;
 
-    for raw_block in blocks {
-        let lines: Vec<&str> = raw_block
-            .lines()
-            .map(str::trim_end)
-            .filter(|l| !l.trim().is_empty())
-            .collect();
-        if lines.is_empty() {
-            continue;
-        }
-
+    for lines in split_blocks(input) {
         let Some(time_idx) = lines.iter().position(|line| line.contains("-->")) else {
             continue;
         };
@@ -92,38 +139,34 @@ fn srt_to_vtt(input: &str) -> String {
 
 fn vtt_to_srt(input: &str) -> String {
     let mut out = String::new();
-    let blocks: Vec<&str> = input.split("\n\n").collect();
     let mut cue_index = 0usize;
 
-    for raw_block in blocks {
-        let lines: Vec<&str> = raw_block
-            .lines()
-            .map(str::trim_end)
-            .filter(|l| !l.trim().is_empty())
-            .collect();
-        if lines.is_empty() {
-            continue;
-        }
-
+    for (block_idx, lines) in split_blocks(input).into_iter().enumerate() {
         let first = lines[0].trim();
-        if first.starts_with("WEBVTT")
-            || first.starts_with("NOTE")
-            || first.starts_with("STYLE")
-            || first.starts_with("REGION")
-        {
+        if matches_vtt_keyword(first, "NOTE") {
             continue;
         }
 
-        let Some(time_idx) = lines.iter().position(|line| line.contains("-->")) else {
+        let timing = parse_vtt_timing(lines[0])
+            .map(|t| (0usize, t))
+            .or_else(|| {
+                lines
+                    .get(1)
+                    .and_then(|line| parse_vtt_timing(line))
+                    .map(|t| (1usize, t))
+            });
+
+        if block_idx == 0 && matches_vtt_keyword(first, "WEBVTT") && timing.is_none() {
+            continue;
+        }
+        if (first == "STYLE" || first == "REGION") && timing.is_none() {
+            continue;
+        }
+
+        let Some((time_idx, (start_raw, end_raw))) = timing else {
             continue;
         };
-        let Some((start_raw, rest)) = lines[time_idx].split_once("-->") else {
-            continue;
-        };
-        let start = normalize_timestamp(start_raw.trim(), ',');
-        let Some(end_raw) = rest.split_whitespace().next() else {
-            continue;
-        };
+        let start = normalize_timestamp(start_raw, ',');
         let end = normalize_timestamp(end_raw, ',');
 
         if cue_index > 0 {
@@ -161,5 +204,125 @@ fn normalize_timestamp(raw: &str, sep: char) -> String {
         format!("{:0>2}:{:0>2}:{:0>2}{sep}{ms}", parts[0], parts[1], parts[2])
     } else {
         raw.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vtt_to_srt_preserves_metadata_prefixed_cue_ids() {
+        let input = "\
+WEBVTT
+
+NOTE this is a comment
+
+NOTE_1
+00:01.000 --> 00:02.000
+First cue
+
+STYLE_1
+00:02.500 --> 00:03.000
+Second cue
+
+REGION_1
+00:03.500 --> 00:04.000
+Third cue
+
+WEBVTT_1
+00:04.500 --> 00:05.000
+Fourth cue
+
+ordinary
+00:05.500 --> 00:06.000
+Fifth cue
+";
+        let expected = "\
+1
+00:00:01,000 --> 00:00:02,000
+First cue
+
+2
+00:00:02,500 --> 00:00:03,000
+Second cue
+
+3
+00:00:03,500 --> 00:00:04,000
+Third cue
+
+4
+00:00:04,500 --> 00:00:05,000
+Fourth cue
+
+5
+00:00:05,500 --> 00:00:06,000
+Fifth cue
+";
+        assert_eq!(vtt_to_srt(input), expected);
+    }
+
+    #[test]
+    fn vtt_to_srt_skips_real_metadata_and_comment_blocks() {
+        let input = "\
+WEBVTT - Title
+Kind: captions
+
+NOTE
+00:00.500 --> 00:00.900
+Disabled
+
+NOTE\tTabbed
+
+STYLE
+::cue {
+  /* --> */
+  color: yellow;
+}
+   
+REGION
+id:top
+width:40%
+
+STYLE
+00:05.000 --> 00:06.000
+Literal style id
+
+REGION
+00:06.500 --> 00:07.500
+Literal region id
+
+00:08.000 --> 00:09.000
+No id cue
+";
+        let expected = "\
+1
+00:00:05,000 --> 00:00:06,000
+Literal style id
+
+2
+00:00:06,500 --> 00:00:07,500
+Literal region id
+
+3
+00:00:08,000 --> 00:00:09,000
+No id cue
+";
+        assert_eq!(vtt_to_srt(input), expected);
+    }
+
+    #[test]
+    fn srt_to_vtt_handles_whitespace_blank_lines() {
+        let input = "1\n00:00:01,250 --> 00:00:03,500 align:start\nHello\n   \n2\n00:00:04,000 --> 00:00:05,100\nWorld\n";
+        let expected = "\
+WEBVTT
+
+00:00:01.250 --> 00:00:03.500 align:start
+Hello
+
+00:00:04.000 --> 00:00:05.100
+World
+";
+        assert_eq!(srt_to_vtt(input), expected);
     }
 }
