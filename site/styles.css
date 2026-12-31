@@ -416,9 +416,11 @@ html.light .backdrop-glow {
   background: #0f0f12;
 }
 
-.screenshot-frame img {
+.screenshot-frame img,
+.screenshot-frame video {
   width: 100%;
   height: auto;
+  display: block;
 }
 
 .screenshot-frame[hidden] {

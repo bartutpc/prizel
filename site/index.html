@@ -108,12 +108,23 @@
       <section class="section" id="showcase">
         <div class="container">
           <div class="showcase-card">
-            <div class="showcase-tabs" role="tablist" aria-label="Application screenshots">
+            <div class="showcase-tabs" role="tablist" aria-label="Application showcase">
               <button
                 type="button"
                 class="tab-btn active"
                 role="tab"
                 aria-selected="true"
+                aria-controls="panel-demo"
+                data-tab="demo"
+                data-i18n="tabs.demo"
+              >
+                Demo Video
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                aria-selected="false"
                 aria-controls="panel-convert"
                 data-tab="convert"
                 data-i18n="tabs.convert"
@@ -133,7 +144,24 @@
               </button>
             </div>
 
-            <div class="screenshot-frame" id="panel-convert" role="tabpanel">
+            <div class="screenshot-frame" id="panel-demo" role="tabpanel">
+              <video
+                id="showcase-video"
+                controls
+                autoplay
+                loop
+                muted
+                playsinline
+                preload="metadata"
+                width="1280"
+                height="800"
+                poster="./assets/screenshot.png"
+              >
+                <source src="./assets/demo.mp4" type="video/mp4" />
+              </video>
+            </div>
+
+            <div class="screenshot-frame" id="panel-convert" role="tabpanel" hidden>
               <img
                 src="./assets/screenshot.png"
                 alt="Prizel desktop conversion queue interface"

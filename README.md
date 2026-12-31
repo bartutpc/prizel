@@ -28,7 +28,7 @@
   </p>
 </div>
 
-![Prizel desktop interface](assets/screenshot.png)
+![Prizel offline file converter and local PDF tools demo](assets/demo.gif)
 
 ## Why Prizel?
 

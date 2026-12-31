@@ -114,6 +114,7 @@
       "trust.noLimits": "No file-size or daily limits",
       "trust.noAds": "No ads or sign-ups",
       "trust.sha256": "SHA256 verified releases",
+      "tabs.demo": "Demo Video",
       "tabs.convert": "Convert Queue",
       "tabs.pdf": "Built-in PDF Tools",
       "compare.title": "Why Prizel?",
@@ -242,6 +243,7 @@
       "trust.noLimits": "Boyut veya günlük sınır yok",
       "trust.noAds": "Reklam ve üyelik yok",
       "trust.sha256": "SHA256 doğrulamalı sürümler",
+      "tabs.demo": "Demo Videosu",
       "tabs.convert": "Dönüştürme Kuyruğu",
       "tabs.pdf": "Yerleşik PDF Araçları",
       "compare.title": "Neden Prizel?",
@@ -615,10 +617,29 @@
     });
   }
 
+  const reducedMotionQuery = window.matchMedia
+    ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : null;
+
+  function prefersReducedMotion() {
+    return Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+  }
+
+  function syncReducedMotion(prefersReduced) {
+    document.querySelectorAll("video[autoplay]").forEach((video) => {
+      if (prefersReduced) {
+        video.removeAttribute("autoplay");
+        video.pause();
+      }
+    });
+  }
+
   function setupTabs() {
     const tabButtons = document.querySelectorAll(".tab-btn[data-tab]");
+    const panelDemo = document.getElementById("panel-demo");
     const panelConvert = document.getElementById("panel-convert");
     const panelPdf = document.getElementById("panel-pdf");
+    const showcaseVideo = document.getElementById("showcase-video");
 
     tabButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -628,8 +649,16 @@
           b.classList.toggle("active", active);
           b.setAttribute("aria-selected", String(active));
         });
+        if (panelDemo) panelDemo.hidden = target !== "demo";
         if (panelConvert) panelConvert.hidden = target !== "convert";
         if (panelPdf) panelPdf.hidden = target !== "pdf";
+        if (showcaseVideo) {
+          if (target === "demo" && !prefersReducedMotion()) {
+            showcaseVideo.play().catch(() => {});
+          } else if (target !== "demo") {
+            showcaseVideo.pause();
+          }
+        }
       });
     });
   }
@@ -717,6 +746,12 @@
   function init() {
     applyTheme(detectInitialTheme());
     applyTranslations();
+    syncReducedMotion(prefersReducedMotion());
+    if (reducedMotionQuery && typeof reducedMotionQuery.addEventListener === "function") {
+      reducedMotionQuery.addEventListener("change", (event) => {
+        syncReducedMotion(event.matches);
+      });
+    }
     setupTabs();
     setupCopyButton();
 
