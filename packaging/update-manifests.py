@@ -61,18 +61,18 @@ def update_winget(version: str, tag: str, exe_name: str, exe_sha256: str) -> Non
     sha_upper = exe_sha256.upper()
 
     (out_dir / "bartutpc.Prizel.yaml").write_text(
-        f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.6.0.schema.json
+        f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.28.0.schema.json
 PackageIdentifier: bartutpc.Prizel
 PackageVersion: {version}
 DefaultLocale: en-US
 ManifestType: version
-ManifestVersion: 1.6.0
+ManifestVersion: 1.28.0
 """,
         encoding="utf-8",
     )
 
     (out_dir / "bartutpc.Prizel.installer.yaml").write_text(
-        f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+        f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 PackageIdentifier: bartutpc.Prizel
 PackageVersion: {version}
 InstallerType: nullsoft
@@ -82,13 +82,13 @@ Installers:
     InstallerUrl: {url}
     InstallerSha256: {sha_upper}
 ManifestType: installer
-ManifestVersion: 1.6.0
+ManifestVersion: 1.28.0
 """,
         encoding="utf-8",
     )
 
     (out_dir / "bartutpc.Prizel.locale.en-US.yaml").write_text(
-        f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+        f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 PackageIdentifier: bartutpc.Prizel
 PackageVersion: {version}
 PackageLocale: en-US
@@ -119,7 +119,7 @@ Tags:
   - ffmpeg
 ReleaseNotesUrl: https://github.com/bartutpc/prizel/releases/tag/{tag}
 ManifestType: defaultLocale
-ManifestVersion: 1.6.0
+ManifestVersion: 1.28.0
 """,
         encoding="utf-8",
     )
