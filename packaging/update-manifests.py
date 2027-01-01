@@ -92,7 +92,7 @@ ManifestVersion: 1.28.0
 PackageIdentifier: bartutpc.Prizel
 PackageVersion: {version}
 PackageLocale: en-US
-Publisher: Bartu Topçu
+Publisher: bartutpc
 PublisherUrl: https://github.com/bartutpc/prizel
 PublisherSupportUrl: https://github.com/bartutpc/prizel/issues
 PackageName: Prizel
